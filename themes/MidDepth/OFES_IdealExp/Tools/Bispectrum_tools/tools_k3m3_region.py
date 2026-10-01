@@ -19,8 +19,8 @@ import matplotlib.colors as colors
 from common.new_page import new_page
 from themes.MidDepth.OFES_IdealExp.Tools.Bispectrum_tools.subs_k3m3_region_PlotTools import (
     manage_page, set_ax, )
-from themes.MidDepth.OFES_IdealExp.Tools.common.subs_ofes_idealexp import (
-    overplot_DispersionRelation, )
+from themes.MidDepth.OFES_IdealExp.Tools.common.Overplot_DispersionRelation import (
+    Overplot_DispersionRelation, )
 
 #==========================================================================
 
@@ -518,7 +518,7 @@ def Draw_Figure_to_PDF(OUTPUT_PDF, #{{{1
                         pcm = ax.pcolormesh(xcd,ycd,arr, cmap=cmap, shading='auto', norm=norm)
                         fig.colorbar(pcm, ax=ax, label=clab, location='bottom')
                         ax = set_ax(ax, ttl, xax_range, yax_range, xlab,ylab)
-                        overplot_DispersionRelation(np.abs(ω), xcd, ax, line_width=0.5)
+                        Overplot_DispersionRelation(np.abs(ω), xcd, ax, line_width=0.5)
 
                         #   Add a rectangle to show k3-m3 range
                         if ttl0 == "60":

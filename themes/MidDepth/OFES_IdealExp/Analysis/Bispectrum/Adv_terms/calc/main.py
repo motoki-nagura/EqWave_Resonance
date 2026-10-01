@@ -1,5 +1,5 @@
 """
-  Compute cross bispectrum between u dudx u^*
+  Compute cross bispectrum, u dudx u^*
 
      * Time series is obtained from OFES output
 """
@@ -7,9 +7,7 @@ from rich import traceback
 traceback.install()
 
 import numpy as np
-#import xarray as xr
 import time
-#from dataclasses import dataclass, field
 
 import sys, pathlib, os
 
@@ -34,9 +32,11 @@ def set_params():
     day2sec = 86400.             #  1 day in seconds
 
     # ------   Input file name  ----- #
-    #EXP_NAME = "180dy+90dy"
+    EXP_NAME = "180dy+90dy"
     #EXP_NAME = "180dy"
-    EXP_NAME = "BottomDamp_180dy"
+    #EXP_NAME = "BottomDamp_180dy"
+    #EXP_NAME = "140dy"
+    #EXP_NAME = "220dy"
 
     dir_in = MY_WORK_ROOT+"/data/themes/MidDepth/OFES_IdealExp/Tools/TemporaryFiles_Adv/"
     extension = "_eq_box_bounded_"+EXP_NAME+".nc"
