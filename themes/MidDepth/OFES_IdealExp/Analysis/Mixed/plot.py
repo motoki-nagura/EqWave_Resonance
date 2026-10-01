@@ -326,7 +326,7 @@ if __name__ == "__main__":
     Averaged_Spectrum(
             indir+"u_eq_box_bounded_"+exp_name+"_2000-2029.nc", exp_name,
             [ForcingPeriod, ForcingPeriod/2., ForcingPeriod/3.],alpha_spec,
-            axes[iloop], ybot=1e-1, yerr=3e1)
+            axes[iloop], ybot=10**(-0.5), yerr=3e1)
 
     k_m_Spectrum(ForcingPeriod, input_params, axes[iloop+2], 10**np.arange(6.0, 10.6, 0.5))
     x_z_Variance(ForcingPeriod, input_params, axes[iloop+4],     np.arange(0.0,  0.11,0.01),
@@ -347,7 +347,7 @@ if __name__ == "__main__":
     Averaged_Spectrum(
             indir+"u_eq_box_bounded_"+exp_name+"_2000-2029.nc", exp_name,
             [ForcingPeriod, ForcingPeriod/2., ForcingPeriod/3.],alpha_spec,
-            axes[iloop], ybot=1e1, yerr=3e2)
+            axes[iloop], ybot=10**0.5, yerr=3e2)
 
     k_m_Spectrum(ForcingPeriod, input_params, axes[iloop+2], 10**np.arange(6.5, 11.1, 0.50) )
     x_z_Variance(ForcingPeriod, input_params, axes[iloop+4],     np.arange(0.0,  1.01,0.10),

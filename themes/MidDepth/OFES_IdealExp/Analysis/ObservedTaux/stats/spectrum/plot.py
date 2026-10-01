@@ -93,6 +93,8 @@ def main():
     ax.set_yscale('log')
     ax.set_ylim([1./300.,1./10.])
     #
+    ax.xaxis.set_ticks_position('both')
+    #
     yax2 = ax.secondary_yaxis('right', functions=(f2T,T2f))
     yax2.set_ylabel('Period (day)')
     yax2.yaxis.set_ticks([180., 90., 50., 30., 10.])

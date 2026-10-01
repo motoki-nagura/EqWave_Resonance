@@ -388,7 +388,7 @@ def compute_and_write(input_params,): #{{{2
 
     write_variable_to_netcdf(
         var_filtered_variance,
-        OUT_DIR+"/tmp_variance.nc",
+        OUT_DIR+"/out_variance.nc",
         "var_filtered_variance",
         coord_info={
             0: {"name": "filter_type"},
@@ -400,7 +400,7 @@ def compute_and_write(input_params,): #{{{2
 
     write_variable_to_netcdf(
         psd,
-        OUT_DIR+"/tmp_psd.nc",
+        OUT_DIR+"/out_psd.nc",
         "psd",
         coord_info={
             0: {"name": "ft", "values": ft_p},
@@ -412,7 +412,7 @@ def compute_and_write(input_params,): #{{{2
 
     write_variable_to_netcdf(
         psd_filtered,
-        OUT_DIR+"/tmp_psd_filtered.nc",
+        OUT_DIR+"/out_psd_filtered.nc",
         "psd_filtered",
         coord_info={
             0: {"name": "filter_type"},
@@ -457,7 +457,6 @@ def make_figures( #{{{2
 
     ft,fz,fx = ft_p,fz_p,fx_p
     ω_target = ω_cent
-    print("2*π/ω_target/86400. = ", 2*π/ω_target/86400.)
 
     lon_Ticks = np.arange(0,61,20)
     lon_TickNames = [f"{int(x)}\N{degree sign}" for x in lon_Ticks]
@@ -510,7 +509,7 @@ def make_figures( #{{{2
         #            Spectrum on k-m space
         #---------------------------------------------------------------------
 
-        fig, axes, iplot = new_page(nrows=3, ncols=2, figsize=(8,10))
+        fig, axes, iplot = new_page(nrows=3, ncols=2, figsize=(8,8))
 
         for iloop in range(len(k_lowcut)+1):
 
@@ -525,8 +524,6 @@ def make_figures( #{{{2
 
             interp_fun = interp1d(ft,var, axis=0, kind='linear', fill_value="extrapolate")
             var_intp = interp_fun( ω_target )
-
-            print("iloop, np.max(np.abs(var_intp)) = ", iloop, np.max(np.abs(var_intp)))
 
             #     title
             T = int( np.round( 2.*π/ω_target /86400. ) )
@@ -565,7 +562,69 @@ def make_figures( #{{{2
         plt.tight_layout()
         pdf.savefig()
         plt.close(fig)
-        del(iplot)
+
+        #---------------------------------------------------------------------
+        #            Additional figure for referee
+        #---------------------------------------------------------------------
+
+        fig, axes, iplot = new_page(nrows=1, ncols=2, figsize=(8,3))
+
+        #----------------------------------------------------
+        #    Plot PSD
+
+        #    interpolate PSD onto the target frequency
+        var = psd
+        interp_fun = interp1d(ft,var, axis=0, kind='linear')
+        var_intp = interp_fun( ω_target )
+
+        #    Plot PSD
+        ax = axes[0]
+        ax.set_title('(a)')
+
+        lvls = 10**np.arange(6.0, 10.6, 0.5)
+        cs = ax.contourf(fx,fz,var_intp,lvls, cmap='jet',extend='both',
+                         locator=ticker.LogLocator())
+
+        cbar = plt.colorbar(cs,ax=ax,location='right',pad=0.12)
+        cbar.ax.tick_params(labelsize=9)
+        cbar.set_label(txt_psd_unit,fontsize=9)
+
+        ax = define_figure_axes(ax, krange, mrange)
+        Overplot_DispersionRelation(np.abs(ω_cent), fx, ax, N2=N2)
+
+        #  mark passband 2 (off resonant)
+        i = 1
+        ax = Mark_PassBands(ax, k_lowcut[i],k_highcut[i], m_lowcut[i], m_highcut[i])
+
+        #----------------------------------------------------
+        #    Plot variance
+
+        lvls1, lvls2, lvls3, lvls4, ctick1, ctick2, ctick3, ctick4 = \
+            make_lvls_vars(T_target, var_filtered_variance)
+
+        iplot, lvls, cbar_ticks = 1, lvls2, ctick2
+
+        ax = axes[iplot]
+        ax.set_title('(b)')
+
+        cs=ax.contourf(lon,lev,var_filtered_variance[iplot,:,:],lvls,
+                       cmap='jet', extend='both')
+        cbar = plt.colorbar(cs,ax=ax)
+        cbar.set_label(r'Variance (cm$^2$ s$^{-2}$)')
+        cbar.set_ticks(cbar_ticks)
+        ax.invert_yaxis()
+
+        ax.set(xlabel='Longitude', ylabel='Depth (m)')
+        ax.set_xticks(lon_Ticks)
+        ax.set_xticklabels(lon_TickNames)
+        ax.xaxis.set_minor_locator(AutoMinorLocator(4))
+        ax.yaxis.set_ticks(np.arange(0., 5001., 1000.))
+        ax.yaxis.set_minor_locator(AutoMinorLocator(5))
+        ax.tick_params(right=True,top=True,which='both')
+
+        plt.tight_layout()
+        pdf.savefig()
+        plt.close(fig)
 #}}}2
 
 def make_lvls_vars(T_target, var_filtered_variance):  #{{{2
@@ -581,12 +640,12 @@ def make_lvls_vars(T_target, var_filtered_variance):  #{{{2
 
     elif T_target == 90:      #  90 days
         lvls1, lvls2, lvls3, lvls4 = \
-            np.arange(0., 3.01, 0.50), np.arange(0., 0.31, 0.05), \
-            np.arange(0., 0.31, 0.05), np.arange(0., 0.51, 0.10)
+            np.arange(0., 2.51, 0.50), np.arange(0., 2.01, 0.2 ), \
+            np.arange(0., 0.51, 0.05), np.arange(0., 1.01, 0.10)
 
         ctick1, ctick2, ctick3, ctick4 = \
-            np.arange(0., 0.51, 0.1 ), np.arange(0., 0.31, 0.1 ), \
-            np.arange(0., 0.31, 0.1 ), np.arange(0., 0.51, 0.1 )
+            np.arange(0., 2.51, 1.0 ), np.arange(0., 2.01, 0.5 ), \
+            np.arange(0., 0.51, 0.1 ), np.arange(0., 1.01, 0.5 )
 
     else:
         for iplot in range(4):
@@ -687,7 +746,7 @@ def main(input_params, Computation=True): #{{{1
     #   Read in from temporary output files
 
     var_filtered_variance, coords = read_variable_from_netcdf(
-        input_params.DirectoryName+"/tmp_variance.nc",
+        input_params.DirectoryName+"/out_variance.nc",
         "var_filtered_variance",
         return_coords=True
     )
@@ -695,14 +754,14 @@ def main(input_params, Computation=True): #{{{1
     del(coords)
 
     psd, coords = read_variable_from_netcdf(
-        input_params.DirectoryName+"/tmp_psd.nc",
+        input_params.DirectoryName+"/out_psd.nc",
         "psd",
         return_coords=True
     )
     ft_p,fz_p,fx_p = coords["ft"], coords["fz"], coords["fx"]
 
     psd_filtered = read_variable_from_netcdf(
-        input_params.DirectoryName+"/tmp_psd_filtered.nc",
+        input_params.DirectoryName+"/out_psd_filtered.nc",
         "psd_filtered",
     )
 
@@ -722,11 +781,12 @@ def main(input_params, Computation=True): #{{{1
 if __name__ == "__main__":
     traceback.install()
 
+    T_target = 60.  #  Target period [day]; 60 or 90
+    #T_target = 90.
+
     current_dir = os.getcwd()                      #  Get current directory path
     OUT_DIR = current_dir.replace("code", "data")  #  Replace "code" with "data"
-
-    #T_target = 60.  #  Target period [day]; 60 or 90
-    T_target = 90.
+    OUT_DIR = OUT_DIR + f"/{int(T_target):d}day"   #  Add T_target
 
     input_params = \
         InputParams(
