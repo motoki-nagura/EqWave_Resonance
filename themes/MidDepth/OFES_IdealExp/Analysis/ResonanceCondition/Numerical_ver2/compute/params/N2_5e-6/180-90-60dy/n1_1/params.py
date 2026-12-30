@@ -15,7 +15,7 @@ def get_params() -> Params:
         ω1 = 2.0 *π /(180.0 *day_in_sec),     #  Frequency for wave 1 [s^-1]. 180 days.
         ω2 = 2.0 *π /( 90.0 *day_in_sec),     #  Frequency for wave 2 [s^-1]. 90 days.
         ω3 = 2.0 *π /( 60.0 *day_in_sec),     #  Frequency for wave 3 [s^-1]. 60 days.  (Must be highest ω)
-        k1_values  = np.linspace(0.1e-5, 0.5e-5, 51),
+        k1_values  = np.linspace(0.1e-5, 0.5e-5, 101),
                                         #  Zonal wavelength for wave 1 [rad m^-1]
         m1_guess   = 5.0e-3,            #  Initial guess of zonal wavenumber for wave 1 [rad m^-1]
         k2_guesses = 2.0 *π *np.linspace(-1.0 /400e3, 1.0 /400e3, 150),

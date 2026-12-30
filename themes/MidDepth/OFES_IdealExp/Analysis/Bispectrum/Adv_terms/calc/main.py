@@ -38,8 +38,16 @@ def set_params():
     #EXP_NAME = "140dy"
     #EXP_NAME = "220dy"
 
+    MODEL_NAME = ""
+    #MODEL_NAME = "_ofes2"
+
     dir_in = MY_WORK_ROOT+"/data/themes/MidDepth/OFES_IdealExp/Tools/TemporaryFiles_Adv/"
-    extension = "_eq_box_bounded_"+EXP_NAME+".nc"
+
+    extension = "_eq"+MODEL_NAME+"_box_bounded_"+EXP_NAME+".nc"
+
+    dir_out = \
+      MY_WORK_ROOT+"/data/themes/MidDepth/OFES_IdealExp/Analysis/Bispectrum/"+\
+      "Adv_terms/calc/"+MODEL_NAME[1:]+"/"+EXP_NAME+"/"
 
     # ------  Spatial range of the analysis  ----- #
     z0, z1 = 500., 5000.        #   Depth [m]
@@ -54,6 +62,19 @@ def set_params():
     #l0, l1 = 0, 366
 
     #l0, l1 = 6000, 10096        #  Day 6000 ~ 10095
+
+    # ------  Tapering  ----- #
+    window_name = "tukey"
+    #tukey_percent = 10.0
+    tukey_percent = 15.0
+    #tukey_percent = 20.0
+    #tukey_percent = 25.0
+
+    tapering_name = window_name
+    if tukey_percent != None:
+        tapering_name = tapering_name+f"{int(tukey_percent):d}%"
+
+    dir_out = dir_out + tapering_name +"/"  #  subdirectory for tapering
 
     # ------  ω, m, k ranges to compute  ----- #
     ω_range = ( -2.*π/(70.*day2sec), -2.*π/(250.*day2sec) ) #  180 day forcing [rad s^-1]
@@ -73,9 +94,11 @@ def set_params():
 
     params = Input_Parameters(
                 π=π, deg2met=deg2met, day2sec=day2sec,
-                EXP_NAME=EXP_NAME, dir_in=dir_in, extension=extension,
+                EXP_NAME=EXP_NAME, dir_in=dir_in, dir_out=dir_out, extension=extension,
                 z0=z0, z1=z1, x0=x0, x1=x1, block_size=block_size, l0=l0, l1=l1,
                 ω_range=ω_range, m_range=m_range, k_range=k_range,
+                WINDOW_NAME=window_name, TUKEY_PERCENT=tukey_percent,
+                TAPERING_NAME=tapering_name,
         )
 
     return params
@@ -89,10 +112,6 @@ def main():
 
     # ------- Output file name --------#
     p = set_params()
-    
-    OUT_DIR = \
-      "/A/data10/nagura/work/data/themes/MidDepth/OFES_IdealExp/Analysis/Bispectrum/"+\
-      "Adv_terms/calc/"+p.EXP_NAME+"/"
 
     #OUTFILE_NAME = "out_UUxU_PositiveOmega.nc"
     #OUTFILE_NAME = "out_UUxU_test.nc"
@@ -111,31 +130,36 @@ def main():
         match COMPONENT:
             case "Zonal_Advection":
                 p.VAR_NAMES = ["u","dudx", "u"]
-                OUTFILE_NAME = OUT_DIR+"out_UUxU.nc"
+                OUTFILE_NAME = p.dir_out+"out_UUxU.nc"
 
             case "Meridional_Advection":
                 p.VAR_NAMES = ["v","dudy", "u"]
-                OUTFILE_NAME = OUT_DIR+"out_VUyU.nc"
+                OUTFILE_NAME = p.dir_out+"out_VUyU.nc"
 
             case "Vertical_Advection":
                 p.VAR_NAMES = ["w","dudz", "u"]
-                OUTFILE_NAME = OUT_DIR+"out_WUzU.nc"
+                OUTFILE_NAME = p.dir_out+"out_WUzU.nc"
 
         #  Read in
         var1, var2, var3, dt, dz, dx = Read_In_U_DUDX_U(p)
 
         #  Compute
-        ω, m, k, Bispec, Bicoherence = block_averaged_bispectrum(
+        ω, m, k, Bispec, Bicoherence, = block_averaged_bispectrum(
             var1, var2, var3, dt, dz, dx,
             p.block_size,
             p.ω_range, p.m_range, p.k_range,
             save_lookup_table=True,
             bicoherence_option="Hinich_and_Wolinsky_2005",
+            window_t=p.WINDOW_NAME, tukey_percent_t=p.TUKEY_PERCENT,
+            window_z=p.WINDOW_NAME, tukey_percent_z=p.TUKEY_PERCENT,
+            window_x=p.WINDOW_NAME, tukey_percent_x=p.TUKEY_PERCENT,
+            WriteOut_biphase=False,
         )
 
         #  Write out
         print("OUT >> ",OUTFILE_NAME)
-        save_to_netcdf(OUTFILE_NAME, ω, m, k, Bispec, Bicoherence)
+        save_to_netcdf(OUTFILE_NAME, ω, m, k, Bispec, Bicoherence, #Biphase,
+                       p.TAPERING_NAME)
 
         print("")
 

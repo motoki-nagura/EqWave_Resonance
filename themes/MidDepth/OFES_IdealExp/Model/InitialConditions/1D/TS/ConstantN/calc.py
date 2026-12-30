@@ -35,7 +35,10 @@ N2_target     = 5.0e-6   #  Prescribe the background buoyancy frequency, N^2 [s^
 #=================================================================
 #             In / Out
 #=================================================================
-infile_grid="/S/data01/G4006/y0330/data/ofes_exp/settings/box_bounded/topog/grid.dta.out"
+dir0 = "/S/data01/G4006/y0330/data/ofes_exp/settings/"
+file = "/topog/grid.dta.out"
+infile_grid = dir0+"box_bounded"+file    #  control
+#infile_grid = dir0+"box_bnd_deep"+file    #  sensitivity
 
 s = f"{N2_target:.0e}".replace('e-0', 'e-').replace('e+0', 'e+')
 outfile_fig = f"fig_N2_"+s+".pdf"

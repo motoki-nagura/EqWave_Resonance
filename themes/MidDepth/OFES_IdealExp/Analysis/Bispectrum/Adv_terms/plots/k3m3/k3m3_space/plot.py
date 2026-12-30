@@ -4,7 +4,6 @@
 from rich import traceback
 import numpy as np
 import sys, os
-from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
@@ -21,6 +20,8 @@ from common.new_page import (new_page,)
 from common.sub_NetCDF_IO import (read_variable_from_netcdf,)
 from themes.MidDepth.OFES_IdealExp.Tools.common.Overplot_DispersionRelation import (
         Overplot_DispersionRelation,)
+from themes.MidDepth.OFES_IdealExp.Tools.Bispectrum_tools.subs_k3m3_space_TargetRange import (
+        k3m3_space_TargetRange,)
 
 π = np.pi
 day2sec = 86400.   #  1 day in seconds
@@ -31,31 +32,36 @@ day2sec = 86400.   #  1 day in seconds
 #     Input Parameters
 #==========================================================================================
 
-#  Model run
+#  Tapering Options
 
-EXP_NAME = { "std" :  "180dy+90dy",
-             "sens" : "180dy",     }["std"]
-#             "sens" : "180dy",     }["sens"]
+OPTIONS_TAPER_NAME = {"tukey10%":  "tukey10%",
+                      "tukey15%":  "tukey15%",
+                      "tukey20%":  "tukey20%",
+                      "tukey25%":  "tukey25%",}
 
-#  Frequency set
+#  Component Options
 
-FREQ_NAME = {"ABC":  "180-90-60day",
-             "AAB":  "180-180-90day"}["ABC"]
-#             "AAB":  "180-180-90day"}["AAB"]
+OPTIONS_COMPONENT = {"xyz": "xyz",  #  u ∂u/dx + v ∂u/∂y + w ∂u/∂z
+                     "xz":  "xz",   #  u ∂u/dx + w ∂u/∂z
+                     "x":   "x",    #  u ∂u/dx
+                     "y":   "y",    #  v ∂u/∂y
+                     "z":   "z",}   #  w ∂u/∂z
 
-#  Filter
+#----------------------
+#   Choose Options
+#----------------------
+
+#EXP_NAME  = "180dy+90dy"
+#FREQ_NAME = "180-90-60day"
+
+EXP_NAME  = "180dy"
+FREQ_NAME = "180-180-90day"
 
 FILTER = "3ptBox"
 #FILTER = "NoSmth"
 
-#  Component
-
-COMPONENT = {"xyz": "xyz",  #  u ∂u/dx + v ∂u/∂y + w ∂u/∂z
-             "xz":  "xz",   #  u ∂u/dx + w ∂u/∂z
-             "x":   "x",    #  u ∂u/dx
-             "y":   "y",    #  v ∂u/∂y
-             "z":   "z",}   #  w ∂u/∂z
-COMPONENT = COMPONENT["x"]
+TAPER_NAME = OPTIONS_TAPER_NAME["tukey15%"]
+COMPONENT = OPTIONS_COMPONENT["x"]
 
 #==========================================================================================
 #     Derived Parameters
@@ -70,43 +76,31 @@ match FREQ_NAME:
 #PATH_IN_LIST = \
 #    "../k3m3_region/"+FREQ_NAME+"/results/x/out_list_"+tmp_label+"_Rossby_3ptBox.nc"
 
-INFILE_EXT = { "NoSmth" : "NoSmth",
-               "3ptBox" : "3ptBox",
-             }[FILTER]
+FILE_EXT = FILTER
 
 current_dir = os.getcwd()                        #  Get current directory path
 INDIR_DATA = current_dir.replace("code", "data") #  Replace "code" with "data"
 
 DIR_SUB = "/results/Exp_"+EXP_NAME+"/"+FREQ_NAME+"/"+COMPONENT+"/"
 
-INFILE_NETCDF = INDIR_DATA+DIR_SUB+"out_"+INFILE_EXT+".nc"
+INFILE_NETCDF = INDIR_DATA+DIR_SUB+TAPER_NAME+"/"+"out_"+FILE_EXT+".nc"
 
 #  Output
 
-OUTFILE_FIG = "./"+DIR_SUB+"fig_"+INFILE_EXT+".pdf"
+OUTFILE_FIG = "."+DIR_SUB+"fig_"+FILE_EXT+"_"+TAPER_NAME+".pdf"
 
-#  Set ω1, ω2, and k3-m3 region for Rossby
-
-@dataclass(slots=True)
-class BoxP:
-    k3_inc1: list[float] | None = None  # float list
-    m3_inc1: list[float] | None = None
-    k3_exc1: list[float] | None = None
-    m3_exc1: list[float] | None = None
-    k3_exc2: list[float] | None = None
-    m3_exc2: list[float] | None = None
-
-boxP = BoxP()
+#  Set ω1 and ω2
 
 if   FREQ_NAME == "180-90-60day":
     ω1, ω2, ttl_ω3 = ω_180dy, ω_90dy , "60 days"   #  ω3 is 2π/(60 days)
-    boxP.k3_inc1, boxP.m3_inc1 = [-1.8e-5, 0.0e-5], [-0.4e-2, 0.4e-2] # Target region for Rossby
 
 elif FREQ_NAME == "180-180-90day":
     ω1, ω2, ttl_ω3 = ω_180dy, ω_180dy, "90 days"   #  ω3 is 2π/(90 days)
-    boxP.k3_inc1, boxP.m3_inc1 = [-2.0e-5, 0.0e-5], [-0.8e-2, 0.8e-2] # Target region for Rossby
-    boxP.k3_exc1, boxP.m3_exc1 = [-0.5e-5, 0.0e-5], [ 0.5e-2, 0.8e-2] # Exclude this region
-    boxP.k3_exc2, boxP.m3_exc2 = [-0.7e-5, 0.0e-5], [ 0.6e-2, 0.8e-2]
+
+#  Set target regions in k3-m3 space
+
+boxRsby = k3m3_space_TargetRange(FREQ_NAME, "Rossby")
+boxBund = k3m3_space_TargetRange(FREQ_NAME, "BoundWaves")
 
 
 #==========================================================================================
@@ -126,6 +120,7 @@ def main():
     #  Maximum value on each (m3,k3) grid
     #==========================================================================================
     BSR_k3m3_max = np.nanmax(BSR_k3m3, axis=0)
+    BSR_k3m3_min = np.nanmin(BSR_k3m3, axis=0)
 
     ##==========================================================================================
     ##              Read in Top N values list
@@ -152,7 +147,7 @@ def main():
 
     xcd_ext = np.append(xcd, xcd[-1]+(xcd[-1]-xcd[-2]))
 
-    nrows, ncols = 2, 2
+    print("boxBund = ", boxBund)
 
     #----------
 
@@ -162,86 +157,79 @@ def main():
 
         #-------------------------------------------------------------------------------------
         #-------------------------------------------------------------------------------------
-        fig, axes, iplot = new_page(nrows, ncols)
+        nrows, ncols = 2, 2
+
+        fig, axes, iplot = new_page(nrows, ncols, figsize=(8,8))
 
         #-------------------------------------------------------------------------------------
-        #   Maximum of real bispectrum
 
         clab = 'Real Bispectrum'
         scale = np.nanmax(BSR_k3m3)
-        arr   = BSR_k3m3_max/scale
 
         v0, cmap, ticks = 1.0, 'RdBu_r', [-1.0, -0.5, 0.5, 1.0]
         norm = colors.SymLogNorm( linthresh=1e0, linscale=1e0, vmin=-v0, vmax=v0)
 
-        #------
+        #------  Maximum of real bispectrum
+        arr = BSR_k3m3_max/scale
+
         ax = axes[iplot]
         #
         pcm = ax.pcolormesh(xcd,ycd,arr, cmap=cmap, shading='auto', norm=norm)
         fig.colorbar(pcm, ax=ax, label=clab, location='bottom', ticks=ticks)
         #
-        ax = set_ax(ax, "", xax_range, yax_range, xlab,ylab)
+        ax = set_ax(ax, "(a)", xax_range, yax_range, xlab,ylab)
         #ax = set_ax(ax, "Maximum, "+ttl, xax_range, yax_range, xlab,ylab)
         Overplot_DispersionRelation(np.abs(ω), xcd_ext, ax)
-        Draw_Box(ax, boxP)
+        Draw_Box(ax, boxRsby)
+        Draw_Box(ax, boxBund)
         #ax.plot(k3_top,m3_top,'.',ms=1,c='w')    #    Mark top values with white dots
+        #
+        #ax = Add_Rectangle(ax,[-1.5e-5,-0.2e-5],[-0.2e-2,1.5e-2],ls="-",ec="red")  #  For Check. 180-180-90 day.
+        #
+        iplot += 1
+
+        #------  Minimum of real bispectrum
+        arr = BSR_k3m3_min/scale
+
+        ax = axes[iplot]
+        #
+        pcm = ax.pcolormesh(xcd,ycd,arr, cmap=cmap, shading='auto', norm=norm)
+        fig.colorbar(pcm, ax=ax, label=clab, location='bottom', ticks=ticks)
+        #
+        ax = set_ax(ax, "(b)", xax_range, yax_range, xlab,ylab)
+        Overplot_DispersionRelation(np.abs(ω), xcd_ext, ax)
+        #
+        iplot += 1
+
+        #------  Sum of real bispectrum
+        arr = np.nansum(BSR_k3m3, axis=0)/scale
+
+        v0, ticks = 1e1, [-1e1, -1e0, 1e0, 1e1]
+        norm = colors.SymLogNorm( linthresh=1e0, linscale=1e0, vmin=-v0, vmax=v0)
+
+        ax = axes[iplot]
+        #
+        pcm = ax.pcolormesh(xcd,ycd,arr, cmap=cmap, shading='auto', norm=norm)
+        fig.colorbar(pcm, ax=ax, label=clab, location='bottom', ticks=ticks)
+        #
+        ax = set_ax(ax, "(c)", xax_range, yax_range, xlab,ylab)
+        Overplot_DispersionRelation(np.abs(ω), xcd_ext, ax)
+        #
+        #ax = Add_Rectangle(ax,[-1e-5,-0.6e-5],[-0.005,0,0])  #  mark range with negative values
         #
         iplot += 1
 
         #-------------------------------------------------------------------------------------
-        fig.delaxes(axes[1])
-        fig.delaxes(axes[2])
         fig.delaxes(axes[3])
-
         plt.tight_layout()
         pdf.savefig()
         plt.close(fig)
 
         #-------------------------------------------------------------------------------------
         #-------------------------------------------------------------------------------------
-        fig, axes, iplot = new_page(nrows, ncols)
+        nrows, ncols = 1, 2
 
-        #-------------------------------------------------------------------------------------
-        #   Maximum
-
-        ax = axes[iplot]
-        arr = BSR_k3m3_max/scale
-        #
-        pcm = ax.pcolormesh(xcd,ycd,arr, cmap=cmap, shading='auto', norm=norm)
-        fig.colorbar(pcm, ax=ax, label=clab, location='bottom', ticks=ticks)
-        #
-        ax = set_ax(ax, "Maximum, "+ttl, xax_range, yax_range, xlab,ylab)
-        Overplot_DispersionRelation(np.abs(ω), xcd_ext, ax)
-        #
-        iplot += 1
-
-        #-------------------------------------------------------------------------------------
-        #   Minimum
-
-        ax = axes[iplot]
-        arr = np.nanmin(BSR_k3m3, axis=0)/scale
-        #
-        pcm = ax.pcolormesh(xcd,ycd,arr, cmap=cmap, shading='auto', norm=norm)
-        fig.colorbar(pcm, ax=ax, label=clab, location='bottom', ticks=ticks)
-        #
-        ax = set_ax(ax, "Minimum, "+ttl, xax_range, yax_range, xlab,ylab)
-        Overplot_DispersionRelation(np.abs(ω), xcd_ext, ax)
-        #
-        iplot += 1
-
-        #-------------------------------------------------------------------------------------
-        #   Average
-
-        ax = axes[iplot]
-        arr = np.nanmean(BSR_k3m3, axis=0)/scale
-        #
-        pcm = ax.pcolormesh(xcd,ycd,arr, cmap=cmap, shading='auto', norm=norm)
-        fig.colorbar(pcm, ax=ax, label=clab, location='bottom', ticks=ticks)
-        #
-        ax = set_ax(ax, "Average, "+ttl, xax_range, yax_range, xlab,ylab)
-        Overplot_DispersionRelation(np.abs(ω), xcd_ext, ax)
-        #
-        iplot += 1
+        fig, axes, iplot = new_page(nrows, ncols, figsize=(8,4))
 
         #-------------------------------------------------------------------------------------
         #   Mean of positive
@@ -257,6 +245,24 @@ def main():
         fig.colorbar(pcm, ax=ax, label=clab, location='bottom')
         #
         ax = set_ax(ax, "Mean of Positive Values, "+ttl, xax_range, yax_range, xlab,ylab)
+        Overplot_DispersionRelation(np.abs(ω), xcd_ext, ax)
+        #
+        iplot += 1
+
+        #-------------------------------------------------------------------------------------
+        #   Mean of negative
+
+        v0 = 1e-2
+        arr = BSR_k3m3/scale
+        norm = colors.SymLogNorm( linthresh=1e0, linscale=1e0, vmin=-v0, vmax=v0)
+
+        ax = axes[iplot]
+        arr1 = np.nanmean(np.where(arr <= 0., arr, np.nan), axis=0)
+        #
+        pcm = ax.pcolormesh(xcd,ycd,arr1, cmap=cmap, shading='auto', norm=norm)
+        fig.colorbar(pcm, ax=ax, label=clab, location='bottom')
+        #
+        ax = set_ax(ax, "Mean of Negative Values, "+ttl, xax_range, yax_range, xlab,ylab)
         Overplot_DispersionRelation(np.abs(ω), xcd_ext, ax)
         #
         iplot += 1
@@ -289,27 +295,29 @@ def set_ax(ax, ttl, xax_range, yax_range, xlab,ylab):
     return ax
 
 
-def Add_Rectangle(ax,krange,mrange):
+def Add_Rectangle(ax,krange,mrange,ls=":",ec="black"):
     rect = patches.Rectangle(
            (np.min(krange), np.min(mrange)),
            np.max(krange)-np.min(krange), np.max(mrange)-np.min(mrange),
-           linestyle=':',linewidth=1, edgecolor='black', facecolor='none' )
+           linestyle=ls,linewidth=1, edgecolor=ec, facecolor='none' )
     ax.add_patch(rect)
     return ax
 
 
-def Draw_Box(ax, boxP):
+def Draw_Box(ax, boxP, ls=":"):
     outer = box(boxP.k3_inc1[0], boxP.m3_inc1[0], boxP.k3_inc1[1], boxP.m3_inc1[1])
 
-    if boxP.k3_exc1 == None:
+    if   boxP.k3_exc1 == None:
         inner = None
+    elif boxP.k3_exc2 == None:
+        inner  = box( boxP.k3_exc1[0], boxP.m3_exc1[0], boxP.k3_exc1[1], boxP.m3_exc1[1] )
     else:
         inner1 = box( boxP.k3_exc1[0], boxP.m3_exc1[0], boxP.k3_exc1[1], boxP.m3_exc1[1] )
         inner2 = box( boxP.k3_exc2[0], boxP.m3_exc2[0], boxP.k3_exc1[1], boxP.m3_exc2[1] )
         inner = [inner1, inner2]
 
     patches = shapely_difference_patch( outer, inner, facecolor="none", edgecolor="black",
-                                        linewidth=1, linestyle=":" )
+                                        linewidth=1, linestyle=ls )
     for patch in patches:
         ax.add_patch(patch)
 

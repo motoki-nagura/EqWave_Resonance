@@ -20,6 +20,7 @@ import numpy as np
 import time, datetime
 import sys, pathlib, os
 import subprocess
+from netCDF4 import Dataset
 
 MY_WORK_ROOT = str( pathlib.Path(os.environ["MY_WORK_ROOT"]) )
 PATH_IMPORT = MY_WORK_ROOT+"/code/themes/MidDepth/OFES_IdealExp/Analysis/"
@@ -61,6 +62,15 @@ def set_params():
     block_size = 1024
     l0,l1  = -4096, None        #  Read the last "l0" timesteps
 
+    # ------  Tapering  ----- #
+    window_name = "tukey"
+    #tukey_percent = 10.0
+    tukey_percent = 15.0
+
+    tapering_name = window_name
+    if tukey_percent != None:
+        tapering_name = tapering_name+f"{int(tukey_percent):d}%"
+
     # ------  ω, m, k ranges to compute  ----- #
     ω_range = ( -2.*π/(70.*day2sec), -2.*π/(250.*day2sec) ) #  180 day forcing [rad s^-1]
 
@@ -72,6 +82,8 @@ def set_params():
                 EXP_NAME=EXP_NAME, dir_in=dir_in, extension=extension,
                 z0=z0, z1=z1, x0=x0, x1=x1, block_size=block_size, l0=l0, l1=l1,
                 ω_range=ω_range, m_range=m_range, k_range=k_range,
+                WINDOW_NAME=window_name, TUKEY_PERCENT=tukey_percent,
+                TAPERING_NAME=tapering_name,
         )
 
     return params
@@ -79,6 +91,13 @@ def set_params():
 #==================================================================#
 #                            Main
 #==================================================================#
+def add_attirbute_to_netcdf(file_name, title, description):
+    nc = Dataset(file_name, mode="a")
+    nc.setncattr(title, description)
+    nc.close()
+
+
+
 def show_elapsed_time(process_name,elapsed_time_start):
     elapsed_time_end = time.perf_counter()
     elapsed_time = (elapsed_time_end - elapsed_time_start) /60.
@@ -103,8 +122,8 @@ def main():
     p = set_params()
 
     OUT_DIR = \
-      "/A/data10/nagura/work/data/themes/MidDepth/OFES_IdealExp/Analysis/Bispectrum/Adv_terms/"+\
-      "calc_Synth/"+p.EXP_NAME+"/"
+      "/A/data10/nagura/work/data/themes/MidDepth/OFES_IdealExp/Analysis/Bispectrum/"+\
+      "Adv_terms/calc_Synth/"+p.EXP_NAME+"/"+p.TAPERING_NAME+"/"
 
     #------------------------------------------------------------------#
     #                           Compute
@@ -112,7 +131,8 @@ def main():
 #    for COMPONENT in ["Zonal_Advection","Meridional_Advection","Vertical_Advection"]:
     for COMPONENT in ["Zonal_Advection",]:
 
-        print("\n"+"#####"+10*" "+"COMPONENT = ",COMPONENT+10*" "+"#####\n")
+        print("\n"+"#####"+10*" "+"COMPONENT = ",COMPONENT+10*" "+"#####")
+        print("\n"+"#####"+10*" "+"TAPERING_NAME = "+p.TAPERING_NAME+10*" "+"#####\n")
         OUTFILE_NAME = None
 
         match COMPONENT:
@@ -144,6 +164,9 @@ def main():
                p.ω_range, p.m_range, p.k_range,
                save_lookup_table=False,
                bicoherence_option="Hinich_and_Wolinsky_2005",
+               window_t=p.WINDOW_NAME, tukey_percent_t=p.TUKEY_PERCENT,
+               window_z=p.WINDOW_NAME, tukey_percent_z=p.TUKEY_PERCENT,
+               window_x=p.WINDOW_NAME, tukey_percent_x=p.TUKEY_PERCENT,
                test_synthetic=NUMBER_OF_SAMPLES,
            )
         show_elapsed_time(f"Test done ",elapsed_time_start)
@@ -162,6 +185,8 @@ def main():
         write_NC( Bispec.real,    OUTFILE_NAME, "BSR_mean",    coord_info=c, mode="w", )
         write_NC( Bicohe,         OUTFILE_NAME, "bicoherence", coord_info=c, mode="a", )
         write_NC( Bispec_Re_vari, OUTFILE_NAME, "BSR_vari",    coord_info=c, mode="a", )
+        add_attirbute_to_netcdf(OUTFILE_NAME, "tapering", p.TAPERING_NAME)
+
         show_elapsed_time("Write out",elapsed_time_start)
 
     send_message_to_smart_phone()

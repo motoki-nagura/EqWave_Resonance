@@ -240,31 +240,34 @@ def Draw_Figure(
 
         #----------
 
+        lvls = np.arange(-0.2,0.21,0.01)
+        cbar_ticks = np.arange(-0.2,0.21,0.1)
+        #lvls = np.arange(-0.1,0.11,0.01)
+        #cbar_ticks = np.arange(-0.1,0.11,0.05)
+
+        cmap, norm = make_smooth_seismic(func_model_180dy, width=0.25)
+
         for p in range(2):
 
             if p == 0:
-                lvls = np.arange(-0.2,0.21,0.02)
-                cbar_ticks = np.arange(-0.2,0.21,0.1)
                 xindx, yindx = 70., 0.
                 ilon0 = i70e
                 xfunc, yfunc = xfunc_180dy, yfunc_180dy
                 func_model = func_model_180dy
             elif p == 1:
-                lvls = np.arange(-0.1,0.11,0.01)
-                cbar_ticks = np.arange(-0.1,0.11,0.05)
                 xindx, yindx = 85., 0.
                 ilon0 = i85e
                 xfunc, yfunc = xfunc_90dy, yfunc_90dy
                 func_model = func_model_90dy
 
-            cmap, norm = make_smooth_seismic(func_model, width=0.25)
+            #cmap, norm = make_smooth_seismic(func_model, width=0.25)
 
             #      Observed, regressed taux on lon-lat map
 
             ax = axes[iplot]
             ax.set_title(labels[iplot]+"  "+f'{int(period[p]):d} days')
             ax.set_facecolor('0.7')              #  Background = gray
-            cs = ax.contourf(lon,lat,regr[p,:,:],lvls, cmap=cmap,extend='both')
+            cs = ax.contourf(lon,lat,regr[p,:,:],lvls, cmap=cmap,extend='both',norm=norm)
             cbar = plt.colorbar(cs, ax=ax, location='right', ticks=cbar_ticks)
             cbar.set_label(r'dyn cm$^{-2}$')
             ax.plot(xindx,yindx,'k.',ms=12)
@@ -274,7 +277,7 @@ def Draw_Figure(
 
             ax = axes[iplot]
             ax.set_title(labels[iplot])
-            cs = ax.contourf(xu,yu,func_model,lvls, cmap=cmap,norm=norm)
+            cs = ax.contourf(xu,yu,func_model,lvls, cmap=cmap,extend='both',norm=norm)
             cbar = plt.colorbar(cs,ax=ax, location='right', ticks=cbar_ticks)
             cbar.set_label(r'dyn cm$^{-2}$')
             iplot += 1
@@ -290,6 +293,9 @@ def Draw_Figure(
             ax.plot(lon,xfunc,    'k:', label='Idealized Structure')
             ax.set(ylabel='dyn cm$^{-2}$')
             ax.axhline(y=0,lw=1.0,c='k')
+            ax.set_ylim([-0.05,0.16])
+            ax.yaxis.set_minor_locator(AutoMinorLocator(5))
+            ax.tick_params(axis='y', left=True, right=True, which='both')
             iplot += 1
 
         #  Set axes

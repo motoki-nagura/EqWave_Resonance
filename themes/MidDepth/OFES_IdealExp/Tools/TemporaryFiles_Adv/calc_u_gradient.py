@@ -98,7 +98,7 @@ dudz = np.concatenate((dudz, dudz_bot[:,None,:,:]), axis=1)  #  Insert to bottom
 
 #---------------------
 #    Add Nan to the eastern end such that the shapes of uvel[:,:,1,:], dudx,
-#        dudy, and  are identical.
+#        dudy, and dudz are identical.
 #    Dimension of longitude of dudx, dudy, dudz is increased by 1.
 
 pads = ((0, 0), (0, 0), (0, 0), (0, 1))

@@ -1,6 +1,6 @@
 """
    Plot bicoherence corresponding to the maximum of the real part of bispectrum
-     at each (k3, m3) grid
+     at each (k3, m3) grid and synthetic bispectrum
 """
 from rich import traceback
 traceback.install()
@@ -32,13 +32,23 @@ day2sec = 86400.   #  1 day in seconds
 #  Filter
 
 FILTER = { "NoSmth" : "NoSmth",
-           "3ptBox" : "3ptBox",}["3ptBox"]
+           "3ptBox" : "3ptBox",
+          }["3ptBox"]
 
 #  Component
 
-COMPONENT = {"xyz": "xyz",     #  u ∂u/dx + v ∂u/∂y + w ∂u/∂z
-             "xz":  "xz",      #  u ∂u/dx + w ∂u/∂z
-             "x":   "x",}["x"] #  u ∂u/dx
+COMPONENT = {"xyz": "xyz",  #  u ∂u/dx + v ∂u/∂y + w ∂u/∂z
+             "xz":  "xz",   #  u ∂u/dx + w ∂u/∂z
+             "x":   "x",    #  u ∂u/dx
+             }["x"]
+
+#  Tapering
+
+TAPER = {"tukey10%":  "tukey10%",
+         "tukey15%":  "tukey15%",
+         "tukey20%":  "tukey20%",
+         "tukey25%":  "tukey25%",
+         }["tukey15%"]
 
 #  Statistical significance level
 
@@ -51,9 +61,9 @@ STAT_Sig_Lev = "99%"
 #      n x n bifrequency squares, ... Each bispectral estimate has 2nm degrees of
 #      freedom.'
 
-m = 7   #  1024-day half-overlapping segments for 4096 days long 4096/512-1 = 7
-n = 3   #  3 x 3 box filter in (k1,m1) and (k2,m2) space
-DOF_bicoherence = 2*n*m  #  = 42
+m = 7     #  1024-day half-overlapping segments for 4096 days long: 4096/512-1 = 7
+n = 3 *3  #  3 x 3 x 3 x 3 box filter in (k1,m1,k2,m2) space: sqrt(3^4) = 3^2
+DOF_bicoherence = 2*n*m  #  = 126
 
 BICOH_SIG = {"99%": np.sqrt(9.2 /DOF_bicoherence),
              "95%": np.sqrt(6.0 /DOF_bicoherence),
@@ -68,8 +78,8 @@ DOF_synthetic = 500   #  500 samples. See Analysis/Bispectrum/calc_Synth/main.py
 #     Derived Parameters
 #==========================================================================================
 
-EXP_NAMES  = ["180dy+90dy",   "180dy",]             #  Model run
-FREQ_NAMES = ["180-90-60day", "180-180-90day", ]    #  Frequency combination
+#EXP_NAMES  = ["180dy+90dy",   "180dy",]             #  Model run
+#FREQ_NAMES = ["180-90-60day", "180-180-90day", ]    #  Frequency combination
 
 #  Input directory
 
@@ -79,7 +89,7 @@ INDIR_DATA = INDIR_DATA.replace("/significance", "/") #  Remove "significance/"
 
 #  Output
 
-OUTFILE_FIG = "./fig_"+FILTER+".pdf"
+OUTFILE_FIG = "./fig_"+FILTER+"_"+TAPER+".pdf"
 
 
 #==========================================================================================
@@ -141,7 +151,7 @@ def Read_and_Process(INFILE_NETCDF, STAT_Sig_Lev, DOF_synthetic,):
 
 def main():
     EXP_NAME, FREQ_NAME = "180dy+90dy", "180-90-60day"
-    DIR_SUB             = "/results/Exp_"+EXP_NAME+"/"+FREQ_NAME+"/"+COMPONENT+"/"
+    DIR_SUB = "/results/Exp_"+EXP_NAME+"/"+FREQ_NAME+"/"+COMPONENT+"/"+TAPER+"/"
     (m_BSR,k_BSR, BSR_max_1, BC_at_max_1,
       BSR_mean_sync_at_max_1, BC_sync_at_max_1, conf_int_1,
       scale_1,) = \
@@ -149,15 +159,15 @@ def main():
                                STAT_Sig_Lev, DOF_synthetic,)
 
     EXP_NAME, FREQ_NAME = "180dy", "180-180-90day"
-    DIR_SUB             = "/results/Exp_"+EXP_NAME+"/"+FREQ_NAME+"/"+COMPONENT+"/"
+    DIR_SUB = "/results/Exp_"+EXP_NAME+"/"+FREQ_NAME+"/"+COMPONENT+"/"+TAPER+"/"
     (m_BSR,k_BSR, BSR_max_2, BC_at_max_2,
       BSR_mean_sync_at_max_2, BC_sync_at_max_2, conf_int_2,
       scale_2,) = Read_and_Process(INDIR_DATA+DIR_SUB+"out_"+FILTER+".nc",
                                    STAT_Sig_Lev, DOF_synthetic,)
 
-    #==========================================================================================
-    #                    Figure
-    #==========================================================================================
+    #=========================================================================
+    #                    Draw Figure
+    #=========================================================================
 
     xlab, ylab = "$k_3$ (m$^{-1}$)", "$m_3$ (m$^{-1}$)"
     xax_range,yax_range = [-2e-5,2e-5], [-4e-2,4e-2]
@@ -291,6 +301,22 @@ def main():
             pdf.savefig()
             plt.close(fig)
 
+    #=========================================================================
+    #                          Text Output
+    #=========================================================================
+    print("")
+    print("Significance level of bicoherence at "+STAT_Sig_Lev+f" is: {BICOH_SIG:.2f}")
+    print("Bicoherence at maximum bispectrum for Exp180+90dy = "+
+          f"{np.max(BC_at_max_1):.2f} (max),  {np.min(BC_at_max_1):.2f} (min)")
+    print("Bicoherence at maximum bispectrum for Exp180dy = "+
+          f"{np.max(BC_at_max_2):.2f} (max),  {np.min(BC_at_max_2):.2f} (min)")
+
+    BICOH_SIG_test = {"99%": np.sqrt(9.2 /(DOF_bicoherence/2)),
+                      "95%": np.sqrt(6.0 /(DOF_bicoherence/2)),
+                      "90%": np.sqrt(4.6 /(DOF_bicoherence/2)),
+                      "80%": np.sqrt(3.2 /(DOF_bicoherence/2)),}[STAT_Sig_Lev]
+    print("Significance level of bicoherence at "+STAT_Sig_Lev+" for DOF/2 is: "
+          f"{BICOH_SIG_test:.2f}")
 
 def set_ax(ax, ttl, xax_range, yax_range, xlab,ylab):
     ax.set_title(ttl)

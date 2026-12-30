@@ -33,7 +33,7 @@ l0, l1 = -4096, None              #   Last 4096 days
 #l0, l1 = -3650, None              #   Read the last "l0" timesteps
 
 nperseg = 1024                    #  Segment length for Welch method
-#nperseg = 365
+#nperseg = 365                    #  Reviewer #1's suggestion
 
 alpha_spec = 0.95                 #  95% for spectrum error bar
 
@@ -69,7 +69,7 @@ def main():
     #------------------------------------
     #        Compute variance
     #------------------------------------
-    T_list = [180., 90.]
+    T_list = [180., 90., 60.]
     vari = np.zeros(len(T_list))
 
     for i, T in enumerate(T_list):
@@ -84,10 +84,11 @@ def main():
     #  VPS at fixed frequencies
 
     for i, T in enumerate(T_list):
-        text_out.append(f"T = {T:.2f},  variance = {vari[i]:.2f} cm s^-1")
+        text_out.append(f"T = {T:.2f},  variance = {vari[i]:.2f} cm^2 s^-2")
         tmp.append(vari[i])
 
-    text_out.append(f'ratio = {tmp[1]/tmp[0]*1e2:.1f} %')
+    text_out.append(f'ratio of {int(T_list[1]):d} days to {int(T_list[0]):d} days = '+
+                    f'{tmp[1]/tmp[0]*1e2:.1f} %')
 
     #  Periods in resonance with 180-day variability
 

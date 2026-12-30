@@ -5,6 +5,7 @@ from rich import traceback
 traceback.install()
 
 import numpy as np
+from scipy import signal
 import os, pathlib, sys
 
 import matplotlib.pyplot as plt
@@ -37,9 +38,6 @@ def T2f(x):
 
 
 def Compute_spectrum(taux,lon,lat, nperseg=1024):
-    import numpy as np
-    from scipy import signal
-
     print(" ====> Compute_spectrum <====")
 
     freq, taux_den = signal.welch(taux, nperseg=nperseg, axis=0)

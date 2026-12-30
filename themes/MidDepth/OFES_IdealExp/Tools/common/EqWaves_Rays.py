@@ -3,7 +3,7 @@
 import numpy as np
 
 from tools.DispersionRelation.VerticallyPropagating.for_mwvn.sub_DispRel_mwvn import DispRel_mwvn
-from themes.MidDepth.OFES_IdealExp.Tools.common.Fixed_Parameters import Fixed_Parameters
+from common.Fixed_Parameters import Fixed_Parameters
 
 def ray_K_LongRossby(
         Tper: float, N2 :float, xend :float, zend :float, txt_init :str,

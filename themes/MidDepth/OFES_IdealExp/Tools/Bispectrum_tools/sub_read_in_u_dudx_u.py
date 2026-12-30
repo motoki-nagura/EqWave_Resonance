@@ -4,23 +4,27 @@ from dataclasses import dataclass, field
 
 @dataclass
 class Input_Parameters:
-    π:          float = 0.0
-    deg2met:    float = 0.0
-    day2sec:    float = 0.0
-    EXP_NAME:   str   = ""
-    dir_in:     str   = ""
-    extension:  str   = ""
-    VAR_NAMES:  list[str] = field(default_factory=list)
-    z0:         float = 0.0
-    z1:         float = 0.0
-    x0:         float = 0.0
-    x1:         float = 0.0
-    block_size: int   = 0
-    l0:         int   = 0
-    l1:         int   = 0
-    ω_range:    list[float] = field(default_factory=list)
-    m_range:    list[float] = field(default_factory=list)
-    k_range:    list[float] = field(default_factory=list)
+    π:             float = 0.0
+    deg2met:       float = 0.0
+    day2sec:       float = 0.0
+    EXP_NAME:      str   = ""
+    dir_in:        str   = ""
+    dir_out:       str   = ""
+    extension:     str   = ""
+    VAR_NAMES:     list[str] = field(default_factory=list)
+    z0:            float = 0.0
+    z1:            float = 0.0
+    x0:            float = 0.0
+    x1:            float = 0.0
+    block_size:    int   = 0
+    l0:            int   = 0
+    l1:            int   = 0
+    ω_range:       list[float] = field(default_factory=list)
+    m_range:       list[float] = field(default_factory=list)
+    k_range:       list[float] = field(default_factory=list)
+    WINDOW_NAME:   str   = ""
+    TUKEY_PERCENT: float = 0.0
+    TAPERING_NAME: str   = ""
 
 
 def Read_In_U_DUDX_U(p):
@@ -85,8 +89,11 @@ def Read_In_U_DUDX_U(p):
         raise ValueError("var1, var2, and var3 are not in the same size.")
 
     #   Grid intervals
+    dx_deg = int( (lon[1]-lon[0]) *10) /10   #  Truncate to one decimal place
+    dz_met = int( (lev[1]-lev[0]) *10) /10
+
     dt = 86400.                       #  seconds
-    dx = (lon[1]-lon[0]) *p.deg2met   #  meters
-    dz = lev[1]-lev[0]                #  meters
+    dx = dx_deg *p.deg2met            #  meters
+    dz = dz_met                       #  meters
 
     return var1, var2, var3, dt,dz,dx

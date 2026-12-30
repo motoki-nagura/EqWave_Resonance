@@ -2,6 +2,8 @@ import numpy as np
 from numba import njit, prange
 from netCDF4 import Dataset
 from scipy.signal import detrend
+from scipy.signal.windows import tukey
+import warnings
 
 # =========================
 # FFT utility
@@ -133,9 +135,8 @@ def triad_kernel_physical_range(
                             lk3 = ik3_lookup[lk1, lk2]
 
                             B = Bhat[iω2, jm2, lk2]
-                            C = Chat[iω3, jm3, lk3]
-
                             if (iω3 >= 0) and (jm3 >= 0) and (lk3 >= 0):
+                                C = Chat[iω3, jm3, lk3]
                                 Bispec[iω1,jm1,lk1, iω2,jm2,lk2] = A *B *np.conj(C)
 
                                 if   bicoherence_option == "Hinich_and_Wolinsky_2005":
@@ -150,12 +151,28 @@ def triad_kernel_physical_range(
     return Bispec, P1, P2, P3
 
 
+def make_window(n, window=None, tukey_percent=5.0):
+    """Return a symmetric one-dimensional window."""
+    if window is None:
+        return np.ones(n)
+    if window == "hanning":
+        return np.hanning(n)
+    if window == "tukey":
+        if not 0 <= tukey_percent <= 100:
+            raise ValueError("tukey_percent must be between 0 and 100.")
+        return tukey(n, alpha=tukey_percent / 100.0, sym=True)
+    raise ValueError('window must be None, "hanning", or "tukey".')
+
+
 # ==================================================
 # Block-averaged bispectrum (50% overlap)
 # ==================================================
 def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range, k_range,
-                              window=None, save_lookup_table=False, bicoherence_option=None,
-                              test_synthetic=False
+                              window_t=None, window_z=None, window_x=None,
+                              tukey_percent_t=5.0, tukey_percent_z=5.0,
+                              tukey_percent_x=5.0,
+                              save_lookup_table=False, bicoherence_option=None,
+                              test_synthetic=False, WriteOut_biphase=False,
                               ):
     """
  Outermost wrapper.
@@ -171,15 +188,23 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
                                                    ω_range[2] < ω < ω_range[3].
      m_range    : Array[2]           : Range of m [rad {z}^-1]. Min and max.
      k_range    : Array[2]           : Range of k [rad {x}^-1]. Min and max.
-     window     : String             : Window for time domain. Only "hanning" is available.
+     window_t, window_z, window_x  : String
+         Temporal, vertical, and zonal windows. None, "hanning", or "tukey".
+     tukey_percent_t, tukey_percent_z, tukey_percent_x : Scalars
+         Total tapered percentage (0 to 100) in t, z, x, respectively.
+         Each boundary occupies half this percentage.
+         For example, a 20% tukey_percent corresponds to 10% at each boundary,
+           leaving the central 80% untapered.
 
      save_lookup_table  : Logical    : if =True, save lookup tables in a netCDF file.
 
      bicoherence_option : String     :
          * "Hinich_and_Wolinsky_2005" = Standard normalization described in Hinich and
             Wolinsky (2005, Journal of Statistical Planning and Inference, 130, 405–411)
+               Eq.(2.3) in Hinich and Wolinsky 2005, Eq.(2) in Elgar and Guza 1988
          * "Kim_and_Powers_1979" = Kim and Powers (1979, IEEE Trans. Plasma Sci. PS-7 (2),
             120–131)
+               Eq.(1) in Elgar and Guza 1988
 
      test_synthetic : Logical or Int:
          * If =Int, a synthetic data test is carried out by randomizing the phase of
@@ -187,12 +212,17 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
              The input integer will be the number of samples.
          * If =False, calculation is performed without testing.
 
+     WriteOut_biphase : Logical
+         * If True, biphase is returned
+
   Output:
      ω           : Array[{ω}]               : Frequency [rad {t}^-1]
      m           : Array[{m}]               : Vertical wavenumber [rad {z}^-1]
      k           : Array[{k}]               : Zonal wavenumber [rad {x}^-1]
      Bispec_mean : Array[{ω1},{m1},{k1},{ω2},{m2},{k2}] : Block averages of bispectrum
      Bicoherence : Array[{ω1},{m1},{k1},{ω2},{m2},{k2}] : Bicoherence
+     BiPhase     : Array[{ω1},{m1},{k1},{ω2},{m2},{k2}] : Biphase in radians. Eq. (2.10) in
+                                          Elgar and Guza (1985, J. Fluid. Mech., 161, 425-448)
     """
 
     if A.shape == B.shape == C.shape:
@@ -209,14 +239,17 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
     P1_acc     = None
     P2_acc     = None
 
-    if window == None:
-        weight_window = np.ones(block_size)
-    elif window == "hanning":
-        weight_window = np.hanning(block_size)
-        raise ValueError('Application of the Hanning window significantly distorts '+
-                         'bicoherence. Avoid using it.')
-    else:
-        raise ValueError('"window" must be None or "hanning".')
+    wt = make_window(block_size, window_t, tukey_percent_t)
+    wz = make_window(nz,         window_z, tukey_percent_z)
+    wx = make_window(nx,         window_x, tukey_percent_x)
+
+    # RMS normalization (generalizes the original Hann correction).
+    rms = np.sqrt(np.mean(wt**2) * np.mean(wz**2) * np.mean(wx**2))
+    if rms == 0:
+        raise ValueError("Window has zero RMS; increase the axis length.")
+
+    weight_window = (wt[:, None, None] * wz[None, :, None]
+                   * wx[None, None, :]) / rms
 
     if ( (not bicoherence_option == "Hinich_and_Wolinsky_2005") and
          (not bicoherence_option == "Kim_and_Powers_1979") ):
@@ -225,10 +258,10 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
                          )
 
     if test_synthetic is False:
-        Do_Test_Synthetic = False
+        Test_Synthetic = False
         n_Test_Synthetic = 0
     elif isinstance(test_synthetic, int) and not isinstance(test_synthetic, bool):
-        Do_Test_Synthetic = True
+        Test_Synthetic = True
         n_Test_Synthetic = test_synthetic
     else:
         raise TypeError("test_synthetic must be False or an integer")
@@ -248,22 +281,15 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
         B_input = detrend(B[sl,:,:], type='constant', axis=0)
         C_input = detrend(C[sl,:,:], type='constant', axis=0)
 
-        A_input = A_input *weight_window[:,np.newaxis,np.newaxis]
-        B_input = B_input *weight_window[:,np.newaxis,np.newaxis]
-        C_input = C_input *weight_window[:,np.newaxis,np.newaxis]
+        A_input = A_input *weight_window
+        B_input = B_input *weight_window
+        C_input = C_input *weight_window
 
         #    Compute Fourier transform
 
         ω, m, k, Ahat = compute_fft(A_input, dt, dz, dx)
         _, _, _, Bhat = compute_fft(B_input, dt, dz, dx)
         _, _, _, Chat = compute_fft(C_input, dt, dz, dx)
-
-        #  Amplitude adjustment for the Hanning window
-
-        if window == "hanning":
-            Ahat = Ahat *np.sqrt(8./3.)
-            Bhat = Bhat *np.sqrt(8./3.)
-            Chat = Chat *np.sqrt(8./3.)
 
         #    In the first computation (ib=0), prepare mask and the lookup tables
 
@@ -336,7 +362,7 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
 
         #    Optional synthetic data test (Bispec overwritten)
 
-        if Do_Test_Synthetic:
+        if Test_Synthetic:
             Bispec, Bispec_Re_sq = \
             triad_kernel_physical_range_For_Test_Synthetic(
                     Ahat_r, Bhat_r, Chat_r,
@@ -352,14 +378,14 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
             P1_acc     = P1
             P2_acc     = P2
             P3_acc     = P3
-            if Do_Test_Synthetic:
+            if Test_Synthetic:
                 Bispec_Re_sq_acc = Bispec_Re_sq
         else:
             Bispec_acc += Bispec
             P1_acc     += P1
             P2_acc     += P2
             P3_acc     += P3
-            if Do_Test_Synthetic:
+            if Test_Synthetic:
                 Bispec_Re_sq_acc += Bispec_Re_sq
 
     #    Compute block average
@@ -369,16 +395,23 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
     P2_mean     = P2_acc     / nblocks
     P3_mean     = P3_acc     / nblocks
 
-    if Do_Test_Synthetic:
+    if Test_Synthetic:
         Bispec_Re_sq_mean = Bispec_Re_sq_acc / nblocks
 
     #test_check_test(Bispec_mean,ω,m,k)  #  CHECK
 
-    #    Compute bicoherence (Eq.(2.3) in Hinich and Wolinsky 2005;
-    #                         Eq.(2) in Elgar and Guza 1988)
+    #   Compute bicoherence
+    #
+    #      P1 = |A|^2,  P2 = |B|^2, P3 = |C|^2 if bicoherence_option == "Hinich_and_Wolinsky_2005"
+    #      P1 = |AB|^2, P2 = |B|^2, P3 = 1     if bicoherence_option == "Kim_and_Powers_1979"
+    #    See the "triad_kernel_physical_range" function
 
     Bicoherence = \
         np.abs(Bispec_mean) / (np.sqrt(P1_mean * P2_mean * P3_mean) + 1e-12)
+
+    #   Compute biphase
+
+    Biphase = np.arctan2( Bispec_mean.imag, Bispec_mean.real )
 
     #  Sort in terms of ω, k, and m
 
@@ -390,13 +423,19 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
     m = m[im_sort]
     k = k[ik_sort]
 
-    Bispec_mean = Bispec_mean[iω_sort,:,:, :,:,:][:,im_sort,:, :,:,:][:,:,ik_sort, :,:,:]# For ω1,k1,m1
+              #   For ω1,k1,m1
+    Bispec_mean = Bispec_mean[iω_sort,:,:, :,:,:][:,im_sort,:, :,:,:][:,:,ik_sort, :,:,:]
     Bicoherence = Bicoherence[iω_sort,:,:, :,:,:][:,im_sort,:, :,:,:][:,:,ik_sort, :,:,:]
+    Biphase     =     Biphase[iω_sort,:,:, :,:,:][:,im_sort,:, :,:,:][:,:,ik_sort, :,:,:]
 
-    Bispec_mean = Bispec_mean[:,:,:, iω_sort,:,:][:,:,:, :,im_sort,:][:,:,:, :,:,ik_sort]# For ω2,k2,m2
+              #   For ω2,k2,m2
+    Bispec_mean = Bispec_mean[:,:,:, iω_sort,:,:][:,:,:, :,im_sort,:][:,:,:, :,:,ik_sort]
     Bicoherence = Bicoherence[:,:,:, iω_sort,:,:][:,:,:, :,im_sort,:][:,:,:, :,:,ik_sort]
+    Biphase     =     Biphase[:,:,:, iω_sort,:,:][:,:,:, :,im_sort,:][:,:,:, :,:,ik_sort]
 
-    if Do_Test_Synthetic:
+    #   Compute synthetic bispectrum
+
+    if Test_Synthetic:
         Bispec_Re_sq_mean = \
         Bispec_Re_sq_mean[iω_sort,:,:, :,:,:][:,im_sort,:, :,:,:][:,:,ik_sort, :,:,:]# For ω1,k1,m1
 
@@ -405,8 +444,10 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
 
     #  Return
 
-    if Do_Test_Synthetic:
+    if Test_Synthetic:
         return ω, m, k, Bispec_mean, Bicoherence, Bispec_Re_sq_mean
+    elif WriteOut_biphase:
+        return ω, m, k, Bispec_mean, Bicoherence, Biphase
     else:
         return ω, m, k, Bispec_mean, Bicoherence
 
@@ -414,7 +455,8 @@ def block_averaged_bispectrum(A, B, C, dt, dz, dx, block_size, ω_range, m_range
 # =========================
 # netCDF output
 # =========================
-def save_to_netcdf(filename, ω, m, k, Bispec, Bicoherence):
+def save_to_netcdf(filename, ω, m, k, Bispec, Bicoherence, #Biphase,
+                   TAPERING_NAME):
     nc = Dataset(filename, "w")
 
     nc.createDimension("ω1", len(ω))
@@ -432,6 +474,9 @@ def save_to_netcdf(filename, ω, m, k, Bispec, Bicoherence):
     nc.createVariable("bispectrum_real", "f8", ("ω1","m1","k1","ω2","m2","k2"))[:] = Bispec.real
     nc.createVariable("bispectrum_imag", "f8", ("ω1","m1","k1","ω2","m2","k2"))[:] = Bispec.imag
     nc.createVariable("bicoherence",     "f8", ("ω1","m1","k1","ω2","m2","k2"))[:] = Bicoherence
+    #nc.createVariable("biphase",         "f8", ("ω1","m1","k1","ω2","m2","k2"))[:] = Biphase
+
+    nc.setncattr("tapering", TAPERING_NAME)
 
     nc.close()
 
@@ -456,7 +501,7 @@ def save_lookup_tables(ω,m,k, ω_r,m_r,k_r, iω3_lookup_r,im3_lookup_r,ik3_look
     nc.createVariable("m_r", "f8", ("m_r",))[:] = m_r
     nc.createVariable("k_r", "f8", ("k_r",))[:] = k_r
 
-    nc.createVariable("iω3_lookup", "int", ("ω_r","ω_r",))[:] = iω3_lookup_r   #    lookup in the range
+    nc.createVariable("iω3_lookup", "int", ("ω_r","ω_r",))[:] = iω3_lookup_r #  lookup in the range
     nc.createVariable("im3_lookup", "int", ("m_r","m_r",))[:] = im3_lookup_r
     nc.createVariable("ik3_lookup", "int", ("k_r","k_r",))[:] = ik3_lookup_r
 
@@ -531,9 +576,69 @@ def triad_kernel_physical_range_For_Test_Synthetic(
 # =========================
 if __name__ == "__main__":
 #{{{
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
 
+    #------------------------------#
+    #        Local Functions
+    #------------------------------#
+    def add_ax_test(ax,xlabel,ylabel,axv_x,axv_y,xlim,ylim,c_axline='w'):
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(ylabel)
+        ax.axvline(x=axv_x, c=c_axline, ls=':')
+        ax.axhline(y=axv_y, c=c_axline, ls=':')
+        ax.set_xlim(xlim)
+        ax.set_ylim(ylim)
+
+
+    def local_Compute_Power_Spectrum(Ain):
+        nt, nz, nx = Ain.shape
+        step = block_size // 2
+        nblocks = (nt - block_size) // step + 1
+        #
+        Ahat = None
+        #
+        for ib in range(nblocks):
+            start = ib * step
+            end = start + block_size
+            sl = slice(start, end)
+
+            ω_ps, m_ps, k_ps, Ahat_1 = compute_fft(Ain[sl], dt, dz, dx)
+            #_,    _,    _,    Bhat_1 = compute_fft(Bin[sl], dt, dz, dx)
+            #_,    _,    _,    Chat_1 = compute_fft(Cin[sl], dt, dz, dx)
+
+            if Ahat is None:
+                Ahat  = Ahat_1
+                #Bhat  = Bhat_1
+                #Chat  = Chat_1
+            else:
+                Ahat += Ahat_1
+                #Bhat += Bhat_1
+                #Chat += Chat_1
+
+        Ahat = Ahat / nblocks
+        #Bhat = Bhat / nblocks
+        #Chat = Chat / nblocks
+
+        iω_sort = np.argsort(ω_ps)
+        im_sort = np.argsort(m_ps)
+        ik_sort = np.argsort(k_ps)
+
+        ω_ps = ω_ps[iω_sort]
+        m_ps = m_ps[im_sort]
+        k_ps = k_ps[ik_sort]
+
+        Ahat = Ahat[iω_sort,:,:][:,im_sort,:][:,:,ik_sort]
+        #Bhat = Bhat[iω_sort,:,:][:,im_sort,:][:,:,ik_sort]
+        #Chat = Chat[iω_sort,:,:][:,im_sort,:][:,:,ik_sort]
+
+        return Ahat, ω_ps, m_ps, k_ps
+
+    #------------------------------#
+    #          Main Part
+    #------------------------------#
     # Grids
-    nt, nz, nx = 64, 16, 16
+    nt, nz, nx = 128, 32, 32
     dt, dz, dx = 0.1, 0.25, 0.3
     block_size = 32
 
@@ -546,10 +651,15 @@ if __name__ == "__main__":
     ω0, m0, k0 = dω*3, -dm*3, dk*5
     print(f'ω0 = {ω0:.2e}; m0 = {m0:.2e}; k0 = {k0:.2e}')
 
+    # Tapering window
+    #WINDOW, TAPERING_NAME = None, "None"
+    WINDOW, TUKEY_PERCENT, TAPERING_NAME = (
+        "tukey", 15.0, "tukey15%", )
+
     # Spectral ranges to compute
     ω_range = (-dω*5, dω*5)
     m_range = (-dm*5, dm*5)
-    k_range = (-dk*8, dk*8)
+    k_range = (-dk*8, dk*7)
 
     # Generate grids
     t = np.arange(nt)*dt
@@ -561,21 +671,36 @@ if __name__ == "__main__":
     Ain = np.sin(T*ω0) * np.cos(Z*m0)
     Bin = np.cos(T*ω0) * np.sin(X*k0)
     Cin = 2. *Ain *Bin
+    #Cin = 2. *Ain *(np.cos(T*ω0) * np.sin(X*k0 + np.deg2rad(100.)))  #  off resonant
+
+    # Add random noise
+    y = np.array([Ain, Bin, Cin])
+
+    rng = np.random.default_rng(seed=42)
+    noise_scale = 0.50
+    noise = rng.normal(0, noise_scale, size=y.shape)
+    y_noisy = y + noise
+
+    Ain, Bin, Cin = y_noisy
 
     # Call the subroutine
-    ω, m, k, Bispec, Bicoherence = block_averaged_bispectrum(
-        Ain, Bin, Cin,
-        dt, dz, dx,
-        block_size,
-        ω_range, m_range, k_range,
-        bicoherence_option="Hinich_and_Wolinsky_2005",
-        test_synthetic=False,
-    )
-#        window='hanning'
+    ω, m, k, Bispec, Bicoherence, Biphase = \
+        block_averaged_bispectrum(
+            Ain, Bin, Cin, dt, dz, dx, block_size,
+            ω_range, m_range, k_range,
+            bicoherence_option="Hinich_and_Wolinsky_2005",
+            test_synthetic=False,
+#            window_t=None, window_z=None, window_x=None,
+            window_t=WINDOW, tukey_percent_t=TUKEY_PERCENT,
+            window_z=WINDOW, tukey_percent_z=TUKEY_PERCENT,
+            window_x=WINDOW, tukey_percent_x=TUKEY_PERCENT,
+        )
 
     # Write out
-    save_to_netcdf("out.nc", ω, m, k, Bispec, Bicoherence)
+    #save_to_netcdf(
+    #    "out.nc", ω, m, k, Bispec, Bicoherence, Biphase, TAPERING_NAME)
 
+    print('np.min(Bicoherence) = ',np.min(Bicoherence))
     print('np.max(Bicoherence) = ',np.max(Bicoherence))
     print('ω = ',ω)
     print('m = ',m)
@@ -585,7 +710,7 @@ if __name__ == "__main__":
     #    Computation for figure
     #------------------------------#
 
-    #   Indices
+    #   Indices for ω, k, and m of resonant triads
 
     iω1 = np.argmin(np.abs(ω - ω0))
     im1 = np.argmin(np.abs(m - m0))
@@ -598,46 +723,9 @@ if __name__ == "__main__":
     iω3 = np.argmin(np.abs(ω - 2.*ω0))
 
     #   Power spectrum
-
-    nt, nz, nx = Ain.shape
-    step = block_size // 2
-    nblocks = (nt - block_size) // step + 1
-    #
-    Ahat = None
-    #
-    for ib in range(nblocks):
-        start = ib * step
-        end = start + block_size
-        sl = slice(start, end)
-
-        ω_ps, m_ps, k_ps, Ahat_1 = compute_fft(Ain[sl], dt, dz, dx)
-        _,    _,    _,    Bhat_1 = compute_fft(Bin[sl], dt, dz, dx)
-        _,    _,    _,    Chat_1 = compute_fft(Cin[sl], dt, dz, dx)
-
-        if Ahat is None:
-            Ahat  = Ahat_1
-            Bhat  = Bhat_1
-            Chat  = Chat_1
-        else:
-            Ahat += Ahat_1
-            Bhat += Bhat_1
-            Chat += Chat_1
-
-    Ahat = Ahat / nblocks
-    Bhat = Bhat / nblocks
-    Chat = Chat / nblocks
-
-    iω_sort = np.argsort(ω_ps)
-    im_sort = np.argsort(m_ps)
-    ik_sort = np.argsort(k_ps)
-
-    ω_ps = ω_ps[iω_sort]
-    m_ps = m_ps[im_sort]
-    k_ps = k_ps[ik_sort]
-
-    Ahat = Ahat[iω_sort,:,:][:,im_sort,:][:,:,ik_sort]
-    Bhat = Bhat[iω_sort,:,:][:,im_sort,:][:,:,ik_sort]
-    Chat = Chat[iω_sort,:,:][:,im_sort,:][:,:,ik_sort]
+    Ahat, ω_ps, m_ps, k_ps = local_Compute_Power_Spectrum(Ain)
+    Bhat, ω_ps, m_ps, k_ps = local_Compute_Power_Spectrum(Bin)
+    Chat, ω_ps, m_ps, k_ps = local_Compute_Power_Spectrum(Cin)
 
     #   Indices
 
@@ -648,9 +736,6 @@ if __name__ == "__main__":
     #---------------#
     #    Figures
     #---------------#
-    import matplotlib.pyplot as plt
-    from matplotlib.backends.backend_pdf import PdfPages
-
     with PdfPages('fig.pdf') as pdf:
 
         #---------------------
@@ -701,51 +786,53 @@ if __name__ == "__main__":
         pdf.savefig()
         plt.close(fig)
 
-        #------------------
-        #    Bicoherence
+        #------------------------------------
+        #    Real Bispectrum, Bicoherence
 
-        fig, axs = plt.subplots(nrows=2, ncols=2, figsize=(8,8))
-        axs = axs.flatten()     #   row major
-        iplot = 0
-        #
-        axs[iplot].set_title(r"$\omega_1=\omega_0; \omega_2=\omega_0; m_2=0; k_2=k_0$")
-        pcm = axs[iplot].pcolormesh(k,m, Bicoherence[iω1,:,:, iω2,im2,ik2], shading="auto")
-        fig.colorbar(pcm, ax=axs[iplot], label="Bicoherence")
-        axs[iplot].set_xlabel(r"$k_1$")
-        axs[iplot].set_ylabel(r"$m_1$")
-        axs[iplot].axvline(x=k[ik1], c='w', ls=':')
-        axs[iplot].axhline(y=m[im1], c='w', ls=':')
-        axs[iplot].set_xlim(np.array(k_range))
-        axs[iplot].set_ylim(np.array(m_range))
-        iplot += 1
-        #
-        axs[iplot].set_title(r"$\omega_1=\omega_0; m_1=m_0; k_1=0; \omega_2=\omega_0$")
-        pcm = axs[iplot].pcolormesh(k,m, Bicoherence[iω1,im1,ik1, iω2,:,:], shading="auto")
-        fig.colorbar(pcm, ax=axs[iplot], label="Bicoherence")
-        axs[iplot].set_xlabel(r"$k_2$")
-        axs[iplot].set_ylabel(r"$m_2$")
-        axs[iplot].axvline(x=k[ik2], c='w', ls=':')
-        axs[iplot].axhline(y=m[im2], c='w', ls=':')
-        axs[iplot].set_xlim(np.array(k_range))
-        axs[iplot].set_ylim(np.array(m_range))
-        iplot += 1
-        #
-        axs[iplot].set_title(r"$m_1=m_0; k_1=0; m_2=0; k_2=k_0$")
-        pcm = axs[iplot].pcolormesh(ω,ω, Bicoherence[:,im1,ik1, :,im2,ik2], shading="auto")
-        fig.colorbar(pcm, ax=axs[iplot], label="Bicoherence")
-        axs[iplot].set_xlabel(r"$\omega_2$")
-        axs[iplot].set_ylabel(r"$\omega_1$")
-        axs[iplot].axvline(x=ω[iω2], c='w', ls=':')
-        axs[iplot].axhline(y=ω[iω1], c='w', ls=':')
-        axs[iplot].set_xlim(np.array(ω_range))
-        axs[iplot].set_ylim(np.array(ω_range))
-        iplot += 1
-        #
-        fig.delaxes(axs[iplot])
-        #
-        plt.tight_layout()
-        pdf.savefig()
-        plt.close(fig)
+        ttls   = ["Bispectrum", "Bicoherence",            "Biphase", ]
+        data   = [Bispec.real,   Bicoherence,   np.degrees(Biphase), ]
+
+        for ttl, d, in zip(ttls, data, ):
+
+            vmin, vmax, cmap, c_axline = None, None, None, 'w'
+            if   ttl == "Bicoherence":
+                vmin, vmax = 0.0, 1.0
+            elif ttl == "Biphase":
+                vmin, vmax, cmap, c_axline = -180., 180., 'seismic', 'w'
+
+            fig, axs = plt.subplots(nrows=2, ncols=2, figsize=(8,8))
+            axs = axs.flatten()     #   row major
+            iplot = 0
+
+            axs[iplot].set_title(r"$\omega_1=\omega_0; \omega_2=\omega_0; m_2=0; k_2=k_0$")
+            pcm = axs[iplot].pcolormesh(k,m, d[iω1,:,:, iω2,im2,ik2], shading="auto",
+                                        vmin=vmin,vmax=vmax,cmap=cmap,)
+            fig.colorbar(pcm, ax=axs[iplot], label=ttl)
+            axs[iplot] = add_ax_test(axs[iplot],r"$k_1$",r"$m_1$",k[ik1],m[im1],
+                                     np.array(k_range),np.array(m_range),c_axline=c_axline)
+            iplot += 1
+
+            axs[iplot].set_title(r"$\omega_1=\omega_0; m_1=m_0; k_1=0; \omega_2=\omega_0$")
+            pcm = axs[iplot].pcolormesh(k,m, d[iω1,im1,ik1, iω2,:,:], shading="auto",
+                                        vmin=vmin,vmax=vmax,cmap=cmap,)
+            fig.colorbar(pcm, ax=axs[iplot], label=ttl)
+            axs[iplot] = add_ax_test(axs[iplot],r"$k_2$",r"$m_2$",k[ik2],m[im2],
+                                     np.array(k_range),np.array(m_range),c_axline=c_axline)
+            iplot += 1
+
+            axs[iplot].set_title(r"$m_1=m_0; k_1=0; m_2=0; k_2=k_0$")
+            pcm = axs[iplot].pcolormesh(ω,ω, d[:,im1,ik1, :,im2,ik2], shading="auto",
+                                        vmin=vmin,vmax=vmax,cmap=cmap,)
+            fig.colorbar(pcm, ax=axs[iplot], label=ttl)
+            axs[iplot] = add_ax_test(axs[iplot],r"$\omega_2$",r"$\omega_1$",ω[iω2],ω[iω1],
+                                     np.array(ω_range),np.array(ω_range),c_axline=c_axline)
+            iplot += 1
+
+            fig.delaxes(axs[iplot])
+            #
+            plt.tight_layout()
+            pdf.savefig()
+            plt.close(fig)
 
     #--------------------------------------#
     #               Text Check

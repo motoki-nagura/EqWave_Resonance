@@ -26,29 +26,48 @@ day2sec = 86400.   #  1 day in seconds
 
 #  Model run
 
-EXP_NAME = { "std" :  "180dy+90dy",
-             "sens" : "180dy",     }["std"]
-#             "sens" : "180dy",     }["sens"]
+OPTIONS_EXP_NAME = { "std" :  "180dy+90dy",
+                     "sens" : "180dy",}
 
 #  Frequency set
 
-FREQ_NAME = {"ABC":  "180-90-60day",
-             "AAB":  "180-180-90day"}["ABC"]
-#             "AAB":  "180-180-90day"}["AAB"]
+OPTIONS_FREQ_NAME = {"ABC":  "180-90-60day",
+                     "AAB":  "180-180-90day",}
 
 #  Filter
 
-FILTER = "3ptBox"
-#FILTER = "NoSmth"
+OPTIONS_FILTER = {"3ptBox":  "3ptBox",
+                  "NoSmth":  "NoSmth",}
+
+#  Tapering
+
+OPTIONS_TAPER_NAME = {
+        "tukey10%":  "tukey10%",
+        "tukey15%":  "tukey15%",
+        "tukey20%":  "tukey20%",
+        "tukey25%":  "tukey25%",}
 
 #  Component
 
-COMPONENT = {"xyz": "xyz",  #  u ∂u/dx + v ∂u/∂y + w ∂u/∂z
-             "xz":  "xz",   #  u ∂u/dx + w ∂u/∂z
-             "x":   "x",    #  u ∂u/dx
-             "y":   "y",    #  v ∂u/∂y
-             "z":   "z",}   #  w ∂u/∂z
-COMPONENT = COMPONENT["x"]
+OPTIONS_COMPONENT = {
+        "xyz": "xyz",  #  u ∂u/dx + v ∂u/∂y + w ∂u/∂z
+        "xz":  "xz",   #  u ∂u/dx + w ∂u/∂z
+        "x":   "x",    #  u ∂u/dx
+        "y":   "y",    #  v ∂u/∂y
+        "z":   "z",}   #  w ∂u/∂z
+
+#-----------------------------
+
+EXP_NAME   = OPTIONS_EXP_NAME[  "std"]
+FREQ_NAME  = OPTIONS_FREQ_NAME[ "ABC"]
+FILTER     = OPTIONS_FILTER[    "3ptBox"]
+TAPER_NAME = OPTIONS_TAPER_NAME["tukey15%"]
+COMPONENT  = OPTIONS_COMPONENT[ "x"]
+
+#   Consider synthetic bispectrum?
+
+INCLUDE_SYNTHETIC = False  #  True = Include the results of the synthetic bispectrum
+                           #  False = Exclude the results of the synthetic bispectrum 
 
 #==========================================================================================
 #     Derived Parameters
@@ -57,11 +76,11 @@ COMPONENT = COMPONENT["x"]
 #  Input
 
 DIR_INPUT = MY_WORK_ROOT+"/data/themes/MidDepth/OFES_IdealExp/Analysis/Bispectrum/"+\
-             "Adv_terms/calc/"+EXP_NAME+"/"
+             "Adv_terms/calc/"+EXP_NAME+"/"+TAPER_NAME+"/"
 
 DIR_INPUT_sync = \
         MY_WORK_ROOT+"/data/themes/MidDepth/OFES_IdealExp/Analysis/Bispectrum/"+\
-        "Adv_terms/calc_Synth/"+EXP_NAME+"/"
+        "Adv_terms/calc_Synth/"+EXP_NAME+"/"+TAPER_NAME+"/"
 
 FILE_INPUT_TABLE = MY_WORK_ROOT+"/code/themes/MidDepth/OFES_IdealExp/Analysis/"+\
                 "Bispectrum/Adv_terms/calc/lookup_tables.nc"
@@ -72,7 +91,7 @@ OUTFILE_EXT = { "NoSmth" : "NoSmth",
                 "3ptBox" : "3ptBox",
               }[FILTER]
 
-OUTDIR_SUB = "/results/Exp_"+EXP_NAME+"/"+FREQ_NAME+"/"+COMPONENT+"/"
+OUTDIR_SUB = "/results/Exp_"+EXP_NAME+"/"+FREQ_NAME+"/"+COMPONENT+"/"+TAPER_NAME+"/"
 
 current_dir = os.getcwd()                         #  Get current directory path
 OUTDIR_DATA = current_dir.replace("code", "data") #  Replace "code" with "data"
@@ -112,21 +131,41 @@ def main():
     #---------------------------
     #   Other variables
     #---------------------------
-    list_var_name_in = \
-      ["bicoherence",          "BSR_mean",   "bicoherence",           "BSR_vari", ]
-    list_PATH = \
-      [    DIR_INPUT,      DIR_INPUT_sync,  DIR_INPUT_sync,       DIR_INPUT_sync, ]
-    list_var_name_out = \
-      [    "BC_k3m3", "BSR_mean_sync_k3m3", "BC_sync_k3m3", "BSR_vari_sync_k3m3", ]
+    if INCLUDE_SYNTHETIC:
+        # (var_name_in, PATH, var_name_out)
+        list_inout = [
+            ("bicoherence", DIR_INPUT,      "BC_k3m3"),
+            ("biphase",     DIR_INPUT,      "BPhase_k3m3"),
+            ("BSR_mean",    DIR_INPUT_sync, "BSR_mean_sync_k3m3"),
+            ("bicoherence", DIR_INPUT_sync, "BC_sync_k3m3"),
+            ("BSR_vari",    DIR_INPUT_sync, "BSR_vari_sync_k3m3"),
+        ]
 
-    #list_var_name_in  = ["bicoherence", ]
-    #list_PATH         = [    DIR_INPUT, ]
-    #list_var_name_out = [    "BC_k3m3", ]
+        #list_var_name_in = \
+        #  ["bicoherence", "biphase",               "BSR_mean",  "bicoherence",           "BSR_vari",]
+        #list_PATH = \
+        #  [    DIR_INPUT, DIR_INPUT,           DIR_INPUT_sync, DIR_INPUT_sync,       DIR_INPUT_sync,]
+        #list_var_name_out = \
+        #  [    "BC_k3m3", "BPhase_k3m3", "BSR_mean_sync_k3m3", "BC_sync_k3m3", "BSR_vari_sync_k3m3",]
+
+    else:
+        print('')
+        print(' ========== Synthetic Bispectrum NOT included ==========')
+        print('')
+        list_inout = [
+            ("bicoherence", DIR_INPUT, "BC_k3m3"),
+            ("biphase",     DIR_INPUT, "BPhase_k3m3"),
+        ]
+        #list_var_name_in  = ["bicoherence", "biphase",]
+        #list_PATH         = [    DIR_INPUT, DIR_INPUT,]
+        #list_var_name_out = [    "BC_k3m3", "BP_k3m3",]
 
 
-    for var_name_in, IN_PATH, var_name_out in zip(
-            list_var_name_in, list_PATH, list_var_name_out
-            ):
+    for var_name_in, IN_PATH, var_name_out in list_inout:
+
+    #for var_name_in, IN_PATH, var_name_out in zip(
+    #        list_var_name_in, list_PATH, list_var_name_out
+    #        ):
 
         var, k_BSR,m_BSR, _ = \
                 Read_In_Bispectrum(IN_PATH, ω1,ω2, FILTER, \

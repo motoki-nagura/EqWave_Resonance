@@ -4,11 +4,11 @@ traceback.install()
 import numpy as np
 import netCDF4
 from itertools import product
+from collections import defaultdict
 
 from .sub_flip_omega_smth import sign_flip__omega_extract__smoothing
 from .subs_lookup_table   import reorder, generate_k3, check_ω1ω2ω3
 from .sub_find_index      import find_index_largest_values_NdimArray
-from .sub_clustering.clustering_2dArray  import cluster_patterns
 from common.sub_NetCDF_IO import write_variable_to_netcdf
 
 import matplotlib.pyplot as plt
@@ -37,13 +37,15 @@ def Read_In_Bispectrum(PATH_INPUT_NETCDF, ω1,ω2, FILTER, #{{{
         Bicoherence components are averaged.
     """
 
-    if VARIABLE_NAME not in {"bispectrum_real", "bicoherence", "BSR_mean", "BSR_vari",}:
+    if VARIABLE_NAME not in {"bispectrum_real", "bicoherence", "biphase",
+                             "BSR_mean", "BSR_vari",}:
         raise ValueError(f"VARIABLE_NAME: {VARIABLE_NAME!r}. "
-                         "Choose 'bispectrum_real', 'bicoherence', 'BSR_mean', "
-                         "or 'BSR_vari'")
+                         "Choose 'bispectrum_real', 'bicoherence', 'biphase', "
+                         "'BSR_mean', or 'BSR_vari'")
 
     if COMPONENT not in {"xyz", "xz", "x", "y", "z"}:
-        raise ValueError(f"COMPONENT: {COMPONENT!r}. Choose 'xyz', 'xz' 'x', 'y', or 'z'")
+        raise ValueError(f"COMPONENT: {COMPONENT!r}. "
+                         "Choose 'xyz', 'xz' 'x', 'y', or 'z'")
 
     inf_x = PATH_INPUT_NETCDF+'out_UUxU.nc'
     inf_y = PATH_INPUT_NETCDF+'out_VUyU.nc'
@@ -91,7 +93,7 @@ def Read_In_Bispectrum(PATH_INPUT_NETCDF, ω1,ω2, FILTER, #{{{
        elif COMPONENT == "z":
            var = var_z
 
-    elif VARIABLE_NAME in {"bicoherence", }:
+    elif VARIABLE_NAME in {"bicoherence", "biphase", }:
         if   COMPONENT == "xyz":
             var = (var_x + var_y + var_z) /3.
         elif COMPONENT == "xz":
@@ -108,9 +110,10 @@ def Read_In_Bispectrum(PATH_INPUT_NETCDF, ω1,ω2, FILTER, #{{{
                   "121Filt":   "121",
                   "12321Filt": "12321" }[FILTER]
 
+    sign_flip = None
     if  VARIABLE_NAME in {"bispectrum_real", "BSR_mean", }:
         sign_flip = True
-    elif VARIABLE_NAME in {"BSR_vari", "bicoherence", }:
+    elif VARIABLE_NAME in {"BSR_vari", "bicoherence", "biphase", }:
         sign_flip = False
 
     var_ω1ω2 = sign_flip__omega_extract__smoothing(
@@ -300,27 +303,27 @@ def Substitute_Listed_Values_in_km_space( #{{{1
     return arr_ω1ω2_m1k1, arr_ω1ω2_m2k2, arr_ω1ω2_m3k3
 #}}}1
 
-def Pattern_Clustering(BSR_ω1ω2_m1k1,BSR_ω1ω2_m2k2, m_BSR,k_BSR, #{{{1
-                       m_range,k_range,
-                       cluster_eps, cluster_threshold_ratio, cluster_crop_and_pad):
-    """ Pattern clustering in (k1,m1) and (k2,m2) space """
+def Grouping_m1_m2(list_TopNValues, m_BSR, ):  #{{{1
+    """ Categorize list_TopNValues according to the signs of m1 and m2 """
 
-    #    Consider BSR only in "k_range" and "m_range"
-    ymask = (m_range[0] <= m_BSR) & (m_BSR <= m_range[1])
-    xmask = (k_range[0] <= k_BSR) & (k_BSR <= k_range[1])
-    BSR_ω1ω2_m1k1_sub = BSR_ω1ω2_m1k1[:, ymask][:, :, xmask]
-    BSR_ω1ω2_m2k2_sub = BSR_ω1ω2_m2k2[:, ymask][:, :, xmask]
+    groups_cluster = defaultdict(list)
 
-    #    Combine BSR in (k1,m1) space and (k2,m2) space into one array
-    BSR_ω1ω2_sub_concatenated = np.concatenate( (BSR_ω1ω2_m1k1_sub,BSR_ω1ω2_m2k2_sub), axis=1)
-    #                                          The results seems to be the same if axis=2
+    for i_rank, idx in enumerate(list_TopNValues):
+        im1,_,im2,_ = idx
 
-    #   Clustering
-    groups_cluster, proc_pat_cluster, _ = \
-      cluster_patterns(BSR_ω1ω2_sub_concatenated,
-        eps=cluster_eps, threshold_ratio=cluster_threshold_ratio, crop_and_pad=cluster_crop_and_pad,)
+        if   m_BSR[im1] >  0. and m_BSR[im2] <  0:    #  m1 > 0 & m2 < 0
+            groups_cluster[0].append(i_rank)
 
-    return groups_cluster, proc_pat_cluster
+        elif m_BSR[im1] <  0. and m_BSR[im2] >  0:    #  m1 < 0 & m2 > 0
+            groups_cluster[1].append(i_rank)
+
+        else:                                         #  remaining
+            groups_cluster[2].append(i_rank)
+
+    #  in order of 0, 1, 2
+    groups_cluster = defaultdict(list, sorted(groups_cluster.items()))
+
+    return groups_cluster
 #}}}1
 
 def Save_list_to_NetCDF(OUTPUT_FILE,list,): #{{{1
@@ -341,7 +344,8 @@ def Save_list_to_NetCDF(OUTPUT_FILE,list,): #{{{1
 
 def Save_BSR_BC_to_NetCDF(OUTPUT_NC,  #{{{1
                        BSR_ω1ω2_m1k1,BSR_ω1ω2_m2k2,BSR_ω1ω2_m3k3, m_BSR,k_BSR,
-                       groups_cluster,scale_BSR_ω1ω2,m3_target,k3_target):
+                       groups_cluster,scale_BSR_ω1ω2,m3_target,k3_target,
+                       NUMBER_OF_CLUSTERS=3):
     """ Write out BSR to a NetCDF file """
     #  Save BSR
     write_variable_to_netcdf(
@@ -359,14 +363,14 @@ def Save_BSR_BC_to_NetCDF(OUTPUT_NC,  #{{{1
     #  Save groups_cluster
     groups = dict(groups_cluster)  # Convert defaultdict to dict
 
-    cluster_ids = np.array(list(groups.keys()), dtype=np.int64)
-    max_len = max(len(v) for v in groups.values())
+    cluster_ids = np.arange(NUMBER_OF_CLUSTERS, dtype=np.int64)
+    max_len = max((len(v) for v in groups.values()), default=0)
 
     fill_value = -999
-    arr = np.full((len(groups), max_len), fill_value, dtype=np.int64)
+    arr = np.full((len(cluster_ids), max_len), fill_value, dtype=np.int64)
 
-    for i, key in enumerate(cluster_ids):   #  Save groups_cluster in an array
-        vals = groups[key]                  #  "fill_value" is the missing value
+    for i, key in enumerate(cluster_ids):
+        vals = groups.get(key, [])
         arr[i, :len(vals)] = vals
 
     write_variable_to_netcdf(
@@ -415,35 +419,60 @@ def Write_Out_To_TextFile( #{{{1
     text_out = []
 
     #  Limit_BSR_To_Range
+    text_out.append("\n* Number of Data Points in k3-m3 space")
     text_out.append(
-          f"m3_target = ({np.min(m3_target): .2e}, {np.max(m3_target): .2e}); "+
+          f"  m3_target = ({np.min(m3_target): .2e}, {np.max(m3_target): .2e}); "+
           f" {np.min(m3_table[im3_cond]): .2e} <= m3[im3_cond] <= {np.max(m3_table[im3_cond]): .2e}")
     text_out.append(
-          f"k3_target = ({np.min(k3_target): .2e}, {np.max(k3_target): .2e}); "+
+          f"  k3_target = ({np.min(k3_target): .2e}, {np.max(k3_target): .2e}); "+
           f" {np.min(k3_table[ik3_cond]): .2e} <= k3[ik3_cond] <= {np.max(k3_table[ik3_cond]): .2e}")
+    text_out.append('')
 
     numb_target_grids = \
             np.count_nonzero((k_BSR >= np.min(k3_target)) & (k_BSR <= np.max(k3_target))) \
           * np.count_nonzero((m_BSR >= np.min(m3_target)) & (m_BSR <= np.max(m3_target)))
 
     text_out.append(
-          f"# of grids for (k3_target[0] <= k3 <= k3_target[1] &&"+
+          f"  # of grids for (k3_target[0] <= k3 <= k3_target[1] && "+
                           f"m3_target[0] <= m3 <= m3_target[1]) = {numb_target_grids:d}")
-    text_out.append(f"numb_TopValues = {numb_TopValues:d}")
+    text_out.append(f"  numb_TopValues = {numb_TopValues:d}")
     text_out.append("")
 
-    text_out.append("min/max of BSR_ω1ω2 in this (k3,m3) range = "+\
+    #  Top N values
+    numb_tot = int(np.sum(BSR_ω1ω2_cond > 0))
+    text_out.append(
+        f"  # of BSR values in the region = {numb_tot:d};  "
+        f"# of chosen values = {numb_TopValues:d};  "
+        f"Ratio = {numb_TopValues / numb_tot *100.: .1f} %")
+
+    #  Range of BSR
+    text_out.append("\n* Range of Bispectral Maximal")
+    text_out.append("  min/max of BSR_ω1ω2 in this (k3,m3) range = "+\
                 f"{np.min(BSR_ω1ω2_cond):6.2e} / {np.max(BSR_ω1ω2_cond):6.2e} (not scaled)")
     text_out.append("                                          = "+\
                 f"{np.min(BSR_ω1ω2_cond)/scale_BSR_ω1ω2:6.2e} / "+\
                 f"{np.max(BSR_ω1ω2_cond)/scale_BSR_ω1ω2:6.2e} (scaled)")
 
-    #  Top N values
-    numb_tot = int(np.sum(BSR_ω1ω2_cond > 0))
-    text_out.append(
-        f"# of BSR values in the region = {numb_tot:d};  "
-        f"# of chosen values = {numb_TopValues:d};  "
-        f"Ratio = {numb_TopValues / numb_tot *100.: .1f} %")
+    #  sign of m1 *m2
+    text_out.append("\n* Sign of m1 x m2")
+    icnt = np.array([0,0,0])
+
+    for label, indices in groups_cluster.items():
+        for index in indices:
+            im1,_,im2,_ = list_m1k1m2k2[index]
+            m1m2 = m_BSR[im1] * m_BSR[im2]
+
+            if   m1m2 > 0:
+                icnt[0] += 1
+            elif m1m2 < 0:
+                icnt[1] += 1
+            elif m1m2 == 0:
+                icnt[2] += 1
+
+    ratio = icnt /np.sum(icnt) *1e2
+    text_out.append(f"  m1*m2 = positive ({icnt[0]:3d}; {ratio[0]:.1f} %), "
+                              f"negative ({icnt[1]:3d}; {ratio[1]:.1f} %), "
+                                     f"0 ({icnt[2]:3d}; {ratio[2]:.1f} %)")
 
     #  Clustering
     text_out.append("\n* Clustering")
@@ -489,7 +518,7 @@ def Draw_Figure_to_PDF(OUTPUT_PDF, #{{{1
         max_rank = 20       #   Draw figures only when index < max_rank
 
         #-------------------------------------------------------------------------------------
-        #   Real bispectrum in (k1,m1), (k2,m2), and (k3,m2) axes
+        #   Real bispectrum in (k1,m1), (k2,m2), and (k3,m2) axes for each index
         #-------------------------------------------------------------------------------------
 
         clab = 'Real Bispectrum'
@@ -512,7 +541,7 @@ def Draw_Figure_to_PDF(OUTPUT_PDF, #{{{1
                              BSR_ω1ω2_m3k3[index,:,:]/scale_BSR_ω1ω2),
                             ):
 
-                        ttl = f"Cluster {label}, Index {index}, "+ttl0+" days"
+                        ttl = f"Group {label}, Index {index}, "+ttl0+" days"
 
                         ax = axes[iplot]
                         pcm = ax.pcolormesh(xcd,ycd,arr, cmap=cmap, shading='auto', norm=norm)
@@ -532,56 +561,54 @@ def Draw_Figure_to_PDF(OUTPUT_PDF, #{{{1
 
                         fig,pdf,axes, iplot = manage_page(iplot,nrows,ncols,fig,pdf,axes)
 
+        #-------------------------------------------------------------------------------------
+        #   Real bispectrum in (k1,m1), (k2,m2), and (k3,m2) axes, sum for index
+        #-------------------------------------------------------------------------------------
+
+        clab = 'Real Bispectrum'
+
+        fig, axes, iplot = new_page(nrows, ncols)
+
+        v0, cmap = 1.0, 'RdBu_r'
+        norm = colors.SymLogNorm(linthresh=1e0, linscale=1e0, vmin=-v0, vmax=v0)
+
+        BSR_ω1ω2_m1k1_mean= np.mean(BSR_ω1ω2_m1k1, axis=0, where=(BSR_ω1ω2_m1k1 != 0))
+        BSR_ω1ω2_m2k2_mean= np.mean(BSR_ω1ω2_m2k2, axis=0, where=(BSR_ω1ω2_m2k2 != 0))
+        BSR_ω1ω2_m3k3_mean= np.mean(BSR_ω1ω2_m3k3, axis=0, where=(BSR_ω1ω2_m3k3 != 0))
+
+        for ttl0, ω, xlab,ylab, arr in zip(
+                ttl_periods,
+                (ω1,ω2,ω3,),
+                ("$k_1$","$k_2$","$k_3$"),
+                ("$m_1$","$m_2$","$m_3$"),
+                (BSR_ω1ω2_m1k1_mean/scale_BSR_ω1ω2,
+                 BSR_ω1ω2_m2k2_mean/scale_BSR_ω1ω2,
+                 BSR_ω1ω2_m3k3_mean/scale_BSR_ω1ω2),
+                ):
+
+            ttl = f"Sum for all index, "+ttl0+" days"
+
+            ax = axes[iplot]
+            pcm = ax.pcolormesh(xcd,ycd,arr, cmap=cmap, shading='auto', norm=norm)
+            fig.colorbar(pcm, ax=ax, label=clab, location='bottom')
+            ax = set_ax(ax, ttl, xax_range, yax_range, xlab,ylab)
+            Overplot_DispersionRelation(np.abs(ω), xcd, ax, line_width=0.5)
+
+            #   Add a rectangle to show k3-m3 range
+            if ttl0 == "60":
+                rect = patches.Rectangle(
+                       (np.min(k3_target), np.min(m3_target)),
+                       np.max(k3_target)-np.min(k3_target),
+                       np.max(m3_target)-np.min(m3_target),
+                       linestyle=':',linewidth=1,
+                       edgecolor='black', facecolor='none' )
+                axes[iplot].add_patch(rect)
+
+            fig,pdf,axes, iplot = manage_page(iplot,nrows,ncols,fig,pdf,axes)
+
+
         plt.tight_layout()
         pdf.savefig()
         plt.close(fig)
 #}}}1
 
-#==========================================================================
-#           No Longer Used
-
-def Map_arr_in_km_space_using_list(arr,m_BSR,k_BSR, list_TopNValues, #{{{1
-                                   m3_table,k3_table, m3_target,k3_target):
-    """
-      Superseded by "Substitute_Listed_Values_in_km_space"
-
-      Map given variable to (k1,m1), (k2,m2), and (k3,m3) space using list_TopNValues
-
-     Worked parameters:
-      cluster_eps             = 2.5   #    Larger values group less similar shapes together
-      cluster_threshold_ratio = 0.2   #    Threshold for values to be considered
-      cluster_crop_and_pad    = False #    If true, patterns are cropped and padded
-    """
-
-    #   Save BSR in the list
-
-    ntop = len(list_TopNValues)
-
-    arr_ω1ω2_m1k1, arr_ω1ω2_m2k2, arr_ω1ω2_m3k3 = np.zeros((3,ntop,len(m_BSR),len(k_BSR)))
-
-    for i_rank, idx in enumerate(list_TopNValues):
-        im1,ik1,im2,ik2 = idx
-
-        #  Error check
-        if np.logical_or( np.logical_or( m3_table[im1,im2] < np.min(m3_target),
-                                         m3_table[im1,im2] > np.max(m3_target)),
-                          np.logical_or( k3_table[ik1,ik2] < np.min(k3_target),
-                                         k3_table[ik1,ik2] > np.max(k3_target)) ):
-            raise ValueError(
-                    "m3_table[im1,im2] or k3_table[ik1,ik2] is out of range!\n"
-                    f"   (im1,im2)=({im1:d},{im2:d}),  m3_table[im1,im2]={m3_table[im1,im2]:.2e}\n"
-                    f"   (ik1,ik2)=({ik1:d},{ik2:d}),  k3_table[ik1,ik2]={k3_table[ik1,ik2]:.2e}\n"
-                    f"   {np.min(m3_target):.2e} <= m3_target <= {np.max(m3_target):.2e}\n"
-                    f"   {np.min(k3_target):.2e} <= k3_target <= {np.max(k3_target):.2e}\n"
-                    f"   BSR there = {arr[im1,ik1,im2,ik2]:.2e}"
-                             )
-
-        #  Save
-        arr_ω1ω2_m1k1[i_rank,:,:] = arr[:,:,im2,ik2]
-        arr_ω1ω2_m2k2[i_rank,:,:] = arr[im1,ik1,:,:]
-        arr_ω1ω2_m3k3[i_rank,:,:] = Map_Onto_k3m3(k_BSR,m_BSR,
-                                                  k3_table[ik1,ik2],m3_table[im1,im2],
-                                                  idx,arr)
-
-    return arr_ω1ω2_m1k1, arr_ω1ω2_m2k2, arr_ω1ω2_m3k3
-#}}}1

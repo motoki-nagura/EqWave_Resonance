@@ -1,6 +1,6 @@
 """
-    Apply filtering in ω-k-m space to zonal velocity time series below 500 m and
-      plot the variance of filtered time series in x-z space
+  Apply filtering in ω-k-m space to zonal velocity time series below 500 m and
+    plot the variance of filtered time series in x-z space
 """
 
 #============================================================================================#
@@ -23,17 +23,18 @@ from matplotlib.ticker import AutoMinorLocator
 import matplotlib.patches as patches
 
 from common.new_page import (new_page, )
-
-from themes.MidDepth.OFES_IdealExp.Tools.common.Fixed_Parameters import (
-        equatorial_beta, degrees_to_meters, )
-from themes.MidDepth.OFES_IdealExp.Tools.common.Overplot_DispersionRelation import (
-        Overplot_DispersionRelation,)
 from common.fft_spectrum_3d import fft_spectrum_3d
 from common.sub_NetCDF_IO import (write_variable_to_netcdf, read_variable_from_netcdf, )
+
+from common.Fixed_Parameters import (equatorial_beta, degrees_to_meters, )
+from themes.MidDepth.OFES_IdealExp.Tools.common.Overplot_DispersionRelation import (
+        Overplot_DispersionRelation,)
 from themes.MidDepth.OFES_IdealExp.Tools.common.Bandpass_Frequencies import (
         Bandpass_Frequencies, )
-from themes.MidDepth.OFES_IdealExp.Analysis.Filtering.filtering.sub_FiltMultiDim import (
+from themes.MidDepth.OFES_IdealExp.Tools.Filtering.subs_FiltMultiDim import (
         MakeFilter, ApplyFilter, )
+from themes.MidDepth.OFES_IdealExp.Tools.Filtering.subs_Passbands import (
+        get_filter_km_60days, get_filter_km_90days, )
 
 #============================================================================================#
 #           Parameters    {{{1
@@ -50,12 +51,11 @@ day_in_sec = 86400.           #  1 day in seconds
 #           Class   {{{1
 #============================================================================================#
 class InputParams:
-    def __init__(self, grid_name, exp_name, period_name, time_width,
-                       zstrt, zend, lstrt, lend, N2, T_target, InOutDirectory
+    def __init__(self, InputFileName, time_width,
+                       zstrt, zend, lstrt, lend, N2, T_target, InOutDirectory,
+                       OutFile_Fig
                  ):
-        self.grid_name     = grid_name
-        self.exp_name      = exp_name
-        self.period_name   = period_name
+        self.InputFileName = InputFileName
         self.time_width    = time_width
         self.zstrt         = zstrt
         self.zend          = zend
@@ -64,6 +64,7 @@ class InputParams:
         self.N2            = N2
         self.T_target      = T_target
         self.DirectoryName = InOutDirectory
+        self.OutFile_Fig   = OutFile_Fig
 #}}}1
 
 #============================================================================================#
@@ -113,60 +114,6 @@ def get_filter_km(T_target): #{{{2
     return k_lowcut, k_highcut, k_tap, m_lowcut, m_highcut, m_tap, l_cut
 #}}}2
 
-def get_filter_km_60days(): #{{{2
-    k_lowcut, k_highcut, m_lowcut, m_highcut = np.zeros((4,4))
-    k_tap, m_tap = np.zeros((2,4))
-
-    k1l, k1r, m1l, m1u = -2.0e-5, -0.2e-5, -0.6e-2, 0.6e-2   #  Rossby
-    k1_tap, m1_tap     =  4.5e-6,  0.4e-2
-
-    k0l, k0r, m0l, m0u =  0.3e-5,  1.5e-5,  0.9e-2, 1.9e-2   #  Off resonance / Kelvin
-    k0_tap, m0_tap     =  3.0e-6,  0.5e-3
-
-    k_lowcut[0], k_highcut[0], m_lowcut[0], m_highcut[0] =  k1l,  k1r,  m1l,  m1u   #  Rossby
-    k_lowcut[1], k_highcut[1], m_lowcut[1], m_highcut[1] = -k0r, -k0l,  m0l,  m0u   #  k < 0,  m > 0
-    k_lowcut[2], k_highcut[2], m_lowcut[2], m_highcut[2] =  k0l,  k0r,  m0l,  m0u   #  k > 0,  m > 0
-    k_lowcut[3], k_highcut[3], m_lowcut[3], m_highcut[3] =  k0l,  k0r, -m0u, -m0l   #  k > 0,  m < 0
-
-    k_tap[0], m_tap[0] = k1_tap, m1_tap  #  Rossby
-    k_tap[1], m_tap[1] = k0_tap, m0_tap  #  Off resonance / Kelvin
-    k_tap[2], m_tap[2] = k0_tap, m0_tap
-    k_tap[3], m_tap[3] = k0_tap, m0_tap
-
-    l_cut = 112    #   Edge effect is non negligible from 0:lcut and -lcut:
-                   #    See Analysis/Filtering/filtering/check/out_Rossby-waves_60dy.txt
-
-    return k_lowcut, k_highcut, k_tap, m_lowcut, m_highcut, m_tap, l_cut
-#}}}2
-
-def get_filter_km_90days(): #{{{2
-    k_lowcut, k_highcut, m_lowcut, m_highcut = np.zeros((4,4))
-    k_tap, m_tap = np.zeros((2,4))
-
-    k1l, k1r, m1l, m1u = -2.0e-5, -0.2e-5, -0.6e-2, 0.6e-2   #  Rossby
-    k1_tap, m1_tap     =  4.5e-6,  0.4e-2
-
-    k0l, k0r, m0l, m0u =  0.3e-5,  1.5e-5,  0.8e-2, 2.5e-2   #  Kelvin
-    k0_tap, m0_tap     =  3.0e-6,  0.5e-3
-
-    koffl, koffr, moffl, moffu = -1.5e-5, -0.3e-5,  0.8e-2, 2.0e-2  #  Off resonance
-
-    k_lowcut[0], k_highcut[0], m_lowcut[0], m_highcut[0] = k1l,   k1r,   m1l,   m1u   #  Rossby
-    k_lowcut[1], k_highcut[1], m_lowcut[1], m_highcut[1] = koffl, koffr, moffl, moffu #  Off resonant
-    k_lowcut[2], k_highcut[2], m_lowcut[2], m_highcut[2] = k0l,   k0r,   m0l,   m0u   #  k > 0,  m > 0
-    k_lowcut[3], k_highcut[3], m_lowcut[3], m_highcut[3] = k0l,   k0r,  -m0u,  -m0l   #  k > 0,  m < 0
-
-    k_tap[0], m_tap[0] = k1_tap, m1_tap  #  Rossby
-    k_tap[1], m_tap[1] = k0_tap, m0_tap  #  Off resonance / Kelvin
-    k_tap[2], m_tap[2] = k0_tap, m0_tap
-    k_tap[3], m_tap[3] = k0_tap, m0_tap
-
-    l_cut = 168    #   Edge effect is non negligible from 0:lcut and -lcut:
-                   #    See Analysis/Filtering/filtering/check/out_Rossby-waves_90dy.txt
-
-    return k_lowcut, k_highcut, k_tap, m_lowcut, m_highcut, m_tap, l_cut
-#}}}2
-
 def compute_psd(var,x_in,z_in,t_in, time_width): #{{{2
     nt, nz, nx = len(t_in), len(z_in), len(x_in)
 
@@ -212,15 +159,12 @@ def compute_and_write(input_params,): #{{{2
     #============================================================================================#
     #           Unpack input_params
     #============================================================================================#
-    grid_name   = input_params.grid_name
-    exp_name    = input_params.exp_name
-    period_name = input_params.period_name
+    infile      = input_params.InputFileName
     time_width  = input_params.time_width
     zstrt       = input_params.zstrt
     zend        = input_params.zend
     lstrt       = input_params.lstrt
     lend        = input_params.lend
-    #N2          = input_params.N2
     T_target    = input_params.T_target
     OUT_DIR     = input_params.DirectoryName
 
@@ -237,11 +181,6 @@ def compute_and_write(input_params,): #{{{2
     #                  Read In Time Series
     #================================================================================================
     print('*  Reading input ...')
-
-    MY_WORK_ROOT = str( pathlib.Path(os.environ["MY_WORK_ROOT"]) )
-
-    infile = MY_WORK_ROOT+"/data/ofes_exp/results/"+grid_name+"/compiled/"+\
-             "u_eq_"+grid_name+"_"+exp_name+"_"+period_name+".nc"
 
     print('   IN <<< '+infile)
 
@@ -434,12 +373,10 @@ def make_figures( #{{{2
 
     #========================================================================================
 
-    T_target, exp_name, N2 = \
-         input_params.T_target, input_params.exp_name, input_params.N2
-
+    T_target, N2 = input_params.T_target, input_params.N2
     print('N2 = ',N2)
 
-    outfile_fig = 'fig_Exp'+exp_name+'_T'+f'{int(T_target):d}'+'dy.pdf'
+    outfile_fig = input_params.OutFile_Fig
 
     #
     ω_lowcut, ω_highcut, _ = get_filter_omega(T_target)
@@ -630,13 +567,11 @@ def make_figures( #{{{2
 def make_lvls_vars(T_target, var_filtered_variance):  #{{{2
     # Levels for Variance
     if  T_target == 60:       #  60 days
-        lvls1, lvls2, lvls3, lvls4 = \
-            np.arange(0., 0.51, 0.05), np.arange(0., 0.31, 0.05), \
-            np.arange(0., 0.26, 0.05), np.arange(0., 0.61, 0.10)
+        lvls1  = np.arange(0., 0.61, 0.05)
+        ctick1 = np.arange(0., 0.61, 0.10)
 
-        ctick1, ctick2, ctick3, ctick4 = \
-            np.arange(0., 0.51, 0.1 ), np.arange(0., 0.31, 0.1 ), \
-            np.arange(0., 0.24, 0.1 ), np.arange(0., 0.61, 0.1 )
+        lvls2,   lvls3,  lvls4 =  lvls1,  lvls1,  lvls1
+        ctick2, ctick3, ctick4 = ctick1, ctick1, ctick1
 
     elif T_target == 90:      #  90 days
         lvls1, lvls2, lvls3, lvls4 = \
@@ -784,15 +719,26 @@ if __name__ == "__main__":
     T_target = 60.  #  Target period [day]; 60 or 90
     #T_target = 90.
 
+    grid_name, exp_name = "box_bounded", "180dy+90dy"
+    #grid_name, exp_name = "box_bounded", "BottomDamp_180dy+90dy"
+
+    MY_WORK_ROOT = str( pathlib.Path(os.environ["MY_WORK_ROOT"]) )
+
+    InputFileName = \
+        MY_WORK_ROOT+"/data/ofes_exp/results/"+grid_name+"/compiled/"+\
+        "u_eq_"+grid_name+"_"+exp_name+"_2000-2029.nc"
+
+    #  Directory to write out result NC files
     current_dir = os.getcwd()                      #  Get current directory path
     OUT_DIR = current_dir.replace("code", "data")  #  Replace "code" with "data"
     OUT_DIR = OUT_DIR + f"/{int(T_target):d}day"   #  Add T_target
 
+    #  File to write out figures
+    OutFile_Fig = 'fig_Exp'+exp_name+'_T'+f'{int(T_target):d}'+'dy.pdf'
+
     input_params = \
         InputParams(
-           "box_bounded",  #  grid_name
-           "180dy+90dy",   #  exp_name
-           "2000-2029",    #  period_name
+            InputFileName, #  input file name
             1024,          #  time_width  (# of samples in the time direction)
             500.,          #  zstrt  (Depth range)
             5000.,         #  zend
@@ -801,6 +747,7 @@ if __name__ == "__main__":
             5e-6,          #  N2 (Buoyancy frequency squared [s^-2]; for the dispersion relation)
             T_target,      #  Target period
             OUT_DIR,       #  output directory
+            OutFile_Fig,   #  output figure file
                   )
 
     #---

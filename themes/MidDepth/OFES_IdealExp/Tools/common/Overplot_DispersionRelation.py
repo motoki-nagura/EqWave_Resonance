@@ -2,8 +2,7 @@ import numpy as np
 
 from tools.DispersionRelation.VerticallyPropagating.for_mwvn.sub_DispRel_mwvn import (
         DispRel_mwvn,)
-from themes.MidDepth.OFES_IdealExp.Tools.common.Fixed_Parameters import (
-        equatorial_beta,)
+from common.Fixed_Parameters import (equatorial_beta,)
 
 def Overplot_DispersionRelation(
         omega, kwvns, ax, n_in=[-1,1,3],
@@ -29,8 +28,8 @@ def Overplot_DispersionRelation(
         for inm,n in enumerate(nmodes):
             mwvns[ik,inm] = DispRel_mwvn(N2,β, omega,k,n)  #  Vertical wavenumber [rad meter^-1]
     #
-    #      -1   0    1    2   3
-    lss = ['-','-','--','-.',':']
+    #      -1   0    1   2   3   4   5
+    lss = ['-','-','--',':',':',':',':']
     for jn in range(len(nmodes)):
         ax.plot(kwvns, mwvns[:,jn], c=line_color, ls=lss[jn], lw=line_width,
                 label=f'n={int(nmodes[jn]):1d}')

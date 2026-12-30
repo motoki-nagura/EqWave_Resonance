@@ -1,12 +1,13 @@
 import numpy as np
 from scipy import ndimage
 
-def sign_flip__omega_extract__smoothing(var,ω,ω1,ω2, sign_flip=False, smoothing=None):
+def sign_flip__omega_extract__smoothing(var,ω,ω1,ω2, sign_flip=None, smoothing=None):
     """
       var[{ω1},{m1},{k1},{ω2},{m2},{k2}] :  Input
       ω                                  :  ω grid
       ω1                                 :  Target frequency of wave 1
       ω2                                 :  Target frequency of wave 2
+      sign_flip                          : = True : The sign of `var` is flipped
       smoothing                          : = None     :  No Smoothing
                                          : = (3,3,3,3):  Boxcar filter
                                          : = "121"    :  1-2-1 filter for all the dimensions
@@ -15,10 +16,19 @@ def sign_flip__omega_extract__smoothing(var,ω,ω1,ω2, sign_flip=False, smoothi
     #-----------------------------------------------------------
     #   Sign is flipped. Positive = Energy gain. See note.
     #-----------------------------------------------------------
-    if sign_flip:
+    if sign_flip is True:
         var_out = np.negative(var)
-    else:
+    elif sign_flip is False:
         var_out = np.copy(var)
+    elif sign_flip is None:
+        raise ValueError("Invalid input! sign_flip__omega_extract__smoothing, "+
+                         "sign_flip = ",sign_flip
+                         )
+
+    #if sign_flip:
+    #    var_out = np.negative(var)
+    #else:
+    #    var_out = np.copy(var)
 
     #--------------------------------------------------------------------------------------------
     #  Pick ω1 and ω2
